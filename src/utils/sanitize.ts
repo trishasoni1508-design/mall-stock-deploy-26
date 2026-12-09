@@ -7,6 +7,7 @@ const CONTROL_CHAR_REGEX = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
 const HTML_TAG_REGEX = /<[^>]*>/g;
 const DANGEROUS_PROTOCOLS_REGEX = /(?:javascript|data|vbscript):/gi;
 const CSV_FORMULA_PREFIX_REGEX = /^[=+\-@\t\r]/;
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Sanitizes untrusted CSV text fields into safe plain text suitable for display.
@@ -36,8 +37,6 @@ export function sanitizeText(value: unknown, maxLength = 200): string {
 /**
  * Prevents CSV formula injection (CWE-1236) when exporting reports opened in
  * Excel, Google Sheets, or LibreOffice Calc.
- * Pure negative numbers (e.g. "-125.50") are preserved; formulas like "=CMD()"
- * or "+SUM()" are prefixed with a leading apostrophe.
  */
 export function neutralizeCsvFormula(value: string): string {
   const trimmed = value.trim();
@@ -46,6 +45,21 @@ export function neutralizeCsvFormula(value: string): string {
     return `'${trimmed}`;
   }
   return trimmed;
+}
+
+/**
+ * Formats a strictly validated YYYY-MM-DD date as ="YYYY-MM-DD" so Excel
+ * preserves it as a literal text string and never displays #####.
+ */
+export function formatExcelTextDate(isoDate: string | null | undefined): string {
+  if (!isoDate) {
+    return '="N/A"';
+  }
+  const cleaned = sanitizeText(isoDate, 20);
+  if (!ISO_DATE_REGEX.test(cleaned)) {
+    return escapeCsvCell(cleaned);
+  }
+  return `="${cleaned}"`;
 }
 
 /**

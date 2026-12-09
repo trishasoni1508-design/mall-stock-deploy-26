@@ -1,100 +1,91 @@
-import type { AnalysisResult } from '../types/data';
+import type { InventoryAnalysisResult } from '../types/data';
 import { formatCurrency } from './intelligenceEngine';
-import { escapeCsvCell } from './sanitize';
+import { escapeCsvCell, formatExcelTextDate } from './sanitize';
 
 /**
- * Triggers a client-side download of a structured CSV mall stock insights & alert report,
- * sanitizing all text cells against CSV formula injection.
+ * Triggers a client-side download of the 3D Mall Inventory & Stockout Prediction report.
+ * Every YYYY-MM-DD date cell is wrapped as ="YYYY-MM-DD" so Excel never shows #####.
  */
-export function exportInsightsCsvReport(analysis: AnalysisResult, datasetLabel: string): void {
+export function exportInsightsCsvReport(
+  analysis: InventoryAnalysisResult,
+  datasetLabel: string
+): void {
   const lines: string[] = [];
 
-  lines.push(['DataPulse AI — Mall Inventory & Stock Intelligence Report (INR)'].map(escapeCsvCell).join(','));
+  lines.push(['DataPulse AI — 3D Mall Stock Intelligence Report (INR)'].map(escapeCsvCell).join(','));
   lines.push(['Dataset', datasetLabel].map(escapeCsvCell).join(','));
-  lines.push(['Generated At', new Date().toISOString()].map(escapeCsvCell).join(','));
-  lines.push(
-    [
-      'Alert Mode',
-      analysis.methodUsed === 'zscore'
-        ? `Standard Trend Alerts (Sensitivity ${analysis.zThreshold.toFixed(1)})`
-        : `Strict Range Alerts (${analysis.iqrMultiplier}x Normal Range)`,
-    ]
-      .map(escapeCsvCell)
-      .join(',')
-  );
+  lines.push(['Reference Date', formatExcelTextDate(analysis.referenceDate)].join(','));
   lines.push('');
 
   // Executive KPIs
-  lines.push(['MALL STOCK SUMMARY', 'Value'].map(escapeCsvCell).join(','));
-  lines.push(['Total Stock Value (INR)', formatCurrency(analysis.patterns.totalValue)].map(escapeCsvCell).join(','));
-  lines.push(['Total Records', analysis.patterns.recordCount].map(escapeCsvCell).join(','));
-  lines.push(['Unusual Stock Alerts', analysis.anomalies.length].map(escapeCsvCell).join(','));
-  lines.push(['Next 7-Day Stock Forecast', formatCurrency(analysis.forecast.projectedTotal)].map(escapeCsvCell).join(','));
-  lines.push(
-    [
-      'Top Mall Department',
-      analysis.patterns.topCategory
-        ? `${analysis.patterns.topCategory.name} (${formatCurrency(analysis.patterns.topCategory.total)})`
-        : 'N/A',
-    ]
-      .map(escapeCsvCell)
-      .join(',')
-  );
-  lines.push(
-    [
-      'Busiest Day of Week',
-      analysis.patterns.peakDayOfWeek
-        ? `${analysis.patterns.peakDayOfWeek.day} (${formatCurrency(analysis.patterns.peakDayOfWeek.average)} avg)`
-        : 'N/A',
-    ]
-      .map(escapeCsvCell)
-      .join(',')
-  );
-  lines.push(['Trend Summary', analysis.patterns.trendSummary].map(escapeCsvCell).join(','));
+  lines.push(['EXECUTIVE INVENTORY SUMMARY', 'Value'].map(escapeCsvCell).join(','));
+  lines.push(['Total Stock Value (INR)', formatCurrency(analysis.totalStockValueInr)].map(escapeCsvCell).join(','));
+  lines.push(['Projected 14-Day Profit (INR)', formatCurrency(analysis.totalProjectedProfit14dInr)].map(escapeCsvCell).join(','));
+  lines.push(['Dead-Stock / Capital Locked (INR)', formatCurrency(analysis.totalDeadStockCapitalInr)].map(escapeCsvCell).join(','));
+  lines.push(['14-Day Reorder Budget (INR)', formatCurrency(analysis.totalReorderBudgetInr)].map(escapeCsvCell).join(','));
+  lines.push(['Critical Stock (<3 Days)', analysis.criticalCount].map(escapeCsvCell).join(','));
+  lines.push(['Low Stock (<7 Days)', analysis.lowStockCount].map(escapeCsvCell).join(','));
   lines.push('');
 
-  // Next 7-Day Stock Forecast
+  // 7-Day Projected Depletion
   lines.push(
-    ['NEXT 7-DAY FORECAST', 'Projected Stock Value (INR)', 'Expected Min (INR)', 'Expected Max (INR)', 'Recent 7-Day Avg (INR)']
+    ['7-DAY PROJECTED DEPLETION', 'Current Stock Trajectory (INR)', '14-Day Buffered Trajectory (INR)', 'Stockout Events']
       .map(escapeCsvCell)
       .join(',')
   );
-  for (const point of analysis.forecast.points) {
-    lines.push(
-      [
-        point.date,
-        point.predicted,
-        point.lowerBound,
-        point.upperBound,
-        point.movingAverage,
-      ]
-        .map(escapeCsvCell)
-        .join(',')
-    );
+  for (const pt of analysis.depletionSeries) {
+    lines.push([
+      formatExcelTextDate(pt.date),
+      escapeCsvCell(pt.projectedStockValueInr),
+      escapeCsvCell(pt.bufferedTargetValueInr),
+      escapeCsvCell(pt.stockoutEventsCount),
+    ].join(','));
   }
   lines.push('');
 
-  // Full Daily Stock Activity Log
+  // Full Product Stockout & Reorder Table
   lines.push(
-    ['Date', 'Mall Department', 'Stock Value (INR)', 'Status', 'vs. Daily Avg', 'Notes', 'Plain-English Explanation']
+    [
+      'SKU',
+      'Product Name',
+      'Category',
+      'Store Name',
+      'Current Stock (Units)',
+      'Daily Sales (Units/Day)',
+      'Unit Price (INR)',
+      'Stock Value (INR)',
+      '14-Day Est. Profit (INR)',
+      'Dead-Stock Risk Capital (INR)',
+      'Predicted Stockout Days',
+      'Predicted Stockout Date',
+      '14-Day Reorder Qty (Units)',
+      '14-Day Reorder Budget (INR)',
+      'Risk & Velocity Status',
+      'Plain-English Action',
+    ]
       .map(escapeCsvCell)
       .join(',')
   );
-  for (const row of analysis.records) {
-    const pctLabel = `${row.percentFromAverage >= 0 ? '+' : ''}${row.percentFromAverage.toFixed(0)}%`;
-    lines.push(
-      [
-        row.date,
-        row.category,
-        row.amount,
-        row.isAnomaly ? 'Stock Alert' : 'Normal',
-        pctLabel,
-        row.notes,
-        row.anomalyReason ?? 'Normal daily stock flow within expected range',
-      ]
-        .map(escapeCsvCell)
-        .join(',')
-    );
+
+  for (const p of analysis.products) {
+    lines.push([
+      escapeCsvCell(p.sku),
+      escapeCsvCell(p.productName),
+      escapeCsvCell(p.category),
+      escapeCsvCell(p.storeName),
+      escapeCsvCell(p.currentStock),
+      escapeCsvCell(p.dailySales),
+      escapeCsvCell(p.unitPrice),
+      escapeCsvCell(p.stockValueInr),
+      escapeCsvCell(p.estimatedProfit14dInr),
+      escapeCsvCell(p.deadStockCapitalInr),
+      escapeCsvCell(p.daysUntilStockout !== null ? p.daysUntilStockout : 'Slow Moving'),
+      p.stockoutDate ? formatExcelTextDate(p.stockoutDate) : escapeCsvCell('No Active Sales'),
+      escapeCsvCell(p.reorderQty),
+      escapeCsvCell(p.reorderBudgetInr),
+      escapeCsvCell(p.riskLabel),
+      escapeCsvCell(p.anomalyReason ?? p.stockoutLabel),
+    ].join(','));
   }
 
   const csvContent = lines.join('\r\n');
@@ -102,12 +93,13 @@ export function exportInsightsCsvReport(analysis: AnalysisResult, datasetLabel: 
   const url = URL.createObjectURL(blob);
 
   const link = document.createElement('a');
-  const safeSlug = datasetLabel
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'mall-stock';
+  const safeSlug =
+    datasetLabel
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'mall-inventory';
   link.href = url;
-  link.download = `datapulse-mall-stock-report-${safeSlug}.csv`;
+  link.download = `datapulse-3d-mall-report-${safeSlug}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

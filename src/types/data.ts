@@ -1,113 +1,113 @@
-export type AnomalyMethod = 'zscore' | 'iqr';
+export type RiskStatus = 'critical' | 'low' | 'optimal' | 'overstock';
 
-export interface RawRecord {
+export type DrilldownFilter = 'all' | 'stockout' | 'profit' | 'deadstock';
+
+export interface StoreTheme {
+  key: string;
+  label: string;
+  emoji: string;
+  greeting: string;
+  accentHex: string;
+  accentSecondaryHex: string;
+  badgeClass: string;
+  glowRgba: string;
+}
+
+export interface ProductInventoryRow {
   id: string;
-  date: string; // Normalized YYYY-MM-DD
-  timestamp: number;
+  sku: string;
+  productName: string;
   category: string;
-  amount: number;
+  storeName: string;
+  currentStock: number;
+  dailySales: number;
+  unitPrice: number;
+  lastUpdated: string; // YYYY-MM-DD
   notes: string;
   rawRowIndex: number;
 }
 
-export interface AnalyzedRecord extends RawRecord {
+export interface AnalyzedProduct extends ProductInventoryRow {
+  stockValueInr: number;
+  dailyRevenueInr: number;
+  estimatedProfit14dInr: number;
+  deadStockCapitalInr: number;
+  daysUntilStockout: number | null;
+  stockoutDate: string | null;
+  stockoutLabel: string;
+  safetyBufferUnits: number;
+  reorderQty: number;
+  reorderBudgetInr: number;
+  riskStatus: RiskStatus;
+  riskLabel: 'Critical (<3 Days)' | 'Low Stock (<7 Days)' | 'Optimal' | 'Overstock / Slow Moving';
   isAnomaly: boolean;
-  zScore: number;
-  percentFromAverage: number;
-  iqrBounds: {
-    q1: number;
-    q3: number;
-    iqr: number;
-    lowerFence: number;
-    upperFence: number;
-  };
-  anomalyDirection: 'spike' | 'drop' | null;
   anomalyReason: string | null;
 }
 
-export interface DailyPoint {
+export interface DepletionPoint {
+  dayIndex: number;
   date: string;
-  total: number;
-  count: number;
-  hasAnomaly: boolean;
-  anomalyCount: number;
-  anomalyReasons: string[];
+  projectedStockValueInr: number;
+  bufferedTargetValueInr: number;
+  stockoutEventsCount: number;
+  stockoutProductNames: string[];
 }
 
-export interface CategoryStat {
+export interface UrgentRestockAction {
+  productId: string;
+  productName: string;
+  category: string;
+  daysLeft: number;
+  stockoutDate: string;
+  reorderQty: number;
+  reorderBudgetInr: number;
+  riskStatus: RiskStatus;
+  plainEnglishSummary: string;
+}
+
+export interface DepartmentSummary {
   name: string;
-  total: number;
-  absTotal: number;
-  count: number;
-  average: number;
+  emoji: string;
+  productCount: number;
+  totalStockUnits: number;
+  totalStockValueInr: number;
+  totalDailyRevenueInr: number;
+  totalProfit14dInr: number;
+  totalDeadStockCapitalInr: number;
+  totalReorderBudgetInr: number;
+  criticalCount: number;
+  lowStockCount: number;
+  criticalOrLowCount: number;
+  healthScore: number; // 0-100
+  healthTier: 'healthy' | 'warning' | 'critical';
   sharePercent: number;
 }
 
-export interface DayOfWeekStat {
-  day: string;
-  shortDay: string;
-  total: number;
-  average: number;
-  count: number;
-}
-
-export interface PatternInsights {
-  totalValue: number;
-  averageValue: number;
-  medianValue: number;
-  stdDev: number;
-  recordCount: number;
-  dateRange: {
-    start: string;
-    end: string;
-  };
-  topCategory: CategoryStat | null;
-  categoryBreakdown: CategoryStat[];
-  peakDayOfWeek: DayOfWeekStat | null;
-  dayOfWeekBreakdown: DayOfWeekStat[];
-  trendDirection: 'up' | 'down' | 'flat';
-  trendPercent: number;
-  trendSummary: string;
-}
-
-export interface ForecastPoint {
-  date: string;
-  predicted: number;
-  lowerBound: number;
-  upperBound: number;
-  movingAverage: number;
-}
-
-export interface ForecastResult {
-  points: ForecastPoint[];
-  projectedTotal: number;
-  projectedDailyAverage: number;
-  slopePerDay: number;
-  intercept: number;
-  rSquared: number;
-  confidenceLevelLabel: string;
-  methodSummary: string;
-}
-
-export interface AnalysisResult {
-  records: AnalyzedRecord[];
-  dailySeries: DailyPoint[];
-  anomalies: AnalyzedRecord[];
-  patterns: PatternInsights;
-  forecast: ForecastResult;
-  methodUsed: AnomalyMethod;
-  zThreshold: number;
-  iqrMultiplier: number;
+export interface InventoryAnalysisResult {
+  products: AnalyzedProduct[];
+  referenceDate: string;
+  totalStockValueInr: number;
+  totalUnitsOnHand: number;
+  totalDailyBurnInr: number;
+  totalProjectedProfit14dInr: number;
+  totalDeadStockCapitalInr: number;
+  totalReorderBudgetInr: number;
+  totalReorderUnits: number;
+  criticalCount: number;
+  lowStockCount: number;
+  optimalCount: number;
+  overstockCount: number;
+  fastMoverCount: number;
+  anomalyCount: number;
+  topDepartment: DepartmentSummary | null;
+  departmentBreakdown: DepartmentSummary[];
+  urgentActions: UrgentRestockAction[];
+  depletionSeries: DepletionPoint[];
 }
 
 export interface CsvParseSummary {
-  records: RawRecord[];
+  products: ProductInventoryRow[];
   warnings: string[];
-  detectedColumns: {
-    dateColumn: string;
-    categoryColumn: string | null;
-    amountColumn: string;
-    notesColumn: string | null;
-  };
+  mode: 'inventory' | 'timeseries';
   skippedRows: number;
 }

@@ -1,169 +1,116 @@
 import { describe, expect, it } from 'vitest';
-import type { RawRecord } from '../../types/data';
+import type { ProductInventoryRow } from '../../types/data';
 import {
-  analyzePatterns,
-  buildDailySeries,
-  calculateMean,
-  calculateQuartiles,
-  calculateStdDev,
-  detectAnomalies,
-  forecastTimeSeries,
+  addDaysToIsoDate,
+  classifyRiskStatus,
   formatCurrency,
-  runIntelligenceAnalysis,
+  runInventoryAnalysis,
 } from '../intelligenceEngine';
-import { getSampleBusinessData } from '../sampleData';
+import { getSampleMallInventoryData } from '../sampleData';
+import { getStoreTheme } from '../storeThemes';
 
-function makeRecord(date: string, amount: number, category = 'Groceries & FMCG', idx = 1): RawRecord {
-  const [y, m, d] = date.split('-').map(Number);
+function makeProduct(overrides: Partial<ProductInventoryRow>): ProductInventoryRow {
   return {
-    id: `rec-${idx}`,
-    date,
-    timestamp: Date.UTC(y, m - 1, d),
-    category,
-    amount,
-    notes: 'Daily stock delivery',
-    rawRowIndex: idx,
+    id: 'prod-1',
+    sku: 'TEST-101',
+    productName: 'Test Mall Item',
+    category: 'Fashion',
+    storeName: 'Zara Atrium',
+    currentStock: 50,
+    dailySales: 10,
+    unitPrice: 500,
+    lastUpdated: '2026-12-09',
+    notes: 'Test note',
+    rawRowIndex: 2,
+    ...overrides,
   };
 }
 
-describe('intelligenceEngine math, INR formatting & plain-English insights', () => {
-  it('formats values in Indian Rupees (₹) using Indian numbering system', () => {
+describe('3D Mall Stock Intelligence Engine (Profit, Dead-Stock & Stockout Forecast)', () => {
+  it('formats Indian Rupees (₹) using Indian numbering system', () => {
     expect(formatCurrency(145000)).toBe('₹1,45,000');
     expect(formatCurrency(285000)).toBe('₹2,85,000');
-    expect(formatCurrency(12000)).toBe('₹12,000');
+    expect(formatCurrency(90720)).toBe('₹90,720');
   });
 
-  it('computes mean, sample standard deviation, and quartiles accurately', () => {
-    const values = [10, 20, 30, 40, 50];
-    expect(calculateMean(values)).toBe(30);
-    expect(calculateStdDev(values)).toBeCloseTo(15.811388, 5);
+  it('computes stockout days/date, 14-day reorder budget, and projected profit', () => {
+    const prod = makeProduct({
+      currentStock: 26,
+      dailySales: 13,
+      unitPrice: 2800,
+      lastUpdated: '2026-12-09',
+    });
 
-    const quartiles = calculateQuartiles(values);
-    expect(quartiles.q1).toBe(20);
-    expect(quartiles.median).toBe(30);
-    expect(quartiles.q3).toBe(40);
-    expect(quartiles.iqr).toBe(20);
+    const result = runInventoryAnalysis([prod], '2026-12-09');
+    const item = result.products[0];
+
+    expect(item.daysUntilStockout).toBe(2);
+    expect(item.stockoutDate).toBe('2026-12-11');
+    expect(item.stockoutLabel).toBe('Exhausts in 2 days (2026-12-11)');
+    expect(item.safetyBufferUnits).toBe(182); // 13 * 14
+    expect(item.reorderQty).toBe(156); // 182 - 26
+    expect(item.reorderBudgetInr).toBe(436800); // 156 * 2800
+    expect(item.estimatedProfit14dInr).toBe(Math.round(13 * 2800 * 14 * 0.28));
+    expect(item.riskStatus).toBe('critical');
+    expect(item.riskLabel).toBe('Critical (<3 Days)');
   });
 
-  it('flags spikes with plain-English explanations free of statistical jargon', () => {
-    const records: RawRecord[] = [
-      makeRecord('2026-11-01', 85000, 'Groceries & FMCG', 1),
-      makeRecord('2026-11-02', 87000, 'Groceries & FMCG', 2),
-      makeRecord('2026-11-03', 84000, 'Groceries & FMCG', 3),
-      makeRecord('2026-11-04', 86000, 'Groceries & FMCG', 4),
-      makeRecord('2026-11-05', 85500, 'Groceries & FMCG', 5),
-      makeRecord('2026-11-06', 84500, 'Groceries & FMCG', 6),
-      makeRecord('2026-11-07', 86500, 'Groceries & FMCG', 7),
-      makeRecord('2026-11-08', 285000, 'Electronics & Gadgets', 8),
-    ];
-
-    const analyzed = detectAnomalies(records, { method: 'zscore', zThreshold: 2.0 });
-    const flagged = analyzed.filter((r) => r.isAnomaly);
-
-    expect(flagged).toHaveLength(1);
-    expect(flagged[0].date).toBe('2026-11-08');
-    expect(flagged[0].anomalyDirection).toBe('spike');
-    expect(flagged[0].anomalyReason).toContain('Unusual Stock Spike');
-    expect(flagged[0].anomalyReason).toContain('₹2,85,000');
-    expect(flagged[0].anomalyReason).toContain('Electronics & Gadgets');
-    expect(flagged[0].anomalyReason).not.toMatch(/z-score|iqr|q3|σ/i);
+  it('tracks dead-stock capital risk for slow-moving/overstocked items', () => {
+    const slowItem = makeProduct({
+      currentStock: 140,
+      dailySales: 3,
+      unitPrice: 5400,
+    });
+    const result = runInventoryAnalysis([slowItem], '2026-12-09');
+    expect(result.products[0].riskStatus).toBe('overstock');
+    expect(result.products[0].deadStockCapitalInr).toBe(756000);
+    expect(result.totalDeadStockCapitalInr).toBe(756000);
   });
 
-  it('flags both supply surges and sudden drops using range check without math jargon', () => {
-    const records: RawRecord[] = [
-      makeRecord('2026-11-01', 100000, 'Fashion & Apparel', 1),
-      makeRecord('2026-11-02', 105000, 'Fashion & Apparel', 2),
-      makeRecord('2026-11-03', 102000, 'Fashion & Apparel', 3),
-      makeRecord('2026-11-04', 104000, 'Fashion & Apparel', 4),
-      makeRecord('2026-11-05', 103000, 'Fashion & Apparel', 5),
-      makeRecord('2026-11-06', 106000, 'Fashion & Apparel', 6),
-      makeRecord('2026-11-07', 240000, 'Fashion & Apparel', 7),
-      makeRecord('2026-11-08', 12000, 'Groceries & FMCG', 8),
-    ];
-
-    const analyzed = detectAnomalies(records, { method: 'iqr', iqrMultiplier: 1.5 });
-    const flagged = analyzed.filter((r) => r.isAnomaly);
-
-    expect(flagged).toHaveLength(2);
-    const spike = flagged.find((f) => f.amount === 240000);
-    const drop = flagged.find((f) => f.amount === 12000);
-    expect(spike?.anomalyDirection).toBe('spike');
-    expect(drop?.anomalyDirection).toBe('drop');
-    expect(drop?.anomalyReason).toContain('Sudden Stock Drop');
-    expect(drop?.anomalyReason).not.toMatch(/z-score|iqr|q1|q3|σ/i);
+  it('classifies all four Risk & Velocity Status badges accurately', () => {
+    expect(classifyRiskStatus(2).riskLabel).toBe('Critical (<3 Days)');
+    expect(classifyRiskStatus(5).riskLabel).toBe('Low Stock (<7 Days)');
+    expect(classifyRiskStatus(15).riskLabel).toBe('Optimal');
+    expect(classifyRiskStatus(45).riskLabel).toBe('Overstock / Slow Moving');
+    expect(classifyRiskStatus(null).riskLabel).toBe('Overstock / Slow Moving');
   });
 
-  it('handles constant-value datasets without NaN or false anomalies', () => {
-    const records = [
-      makeRecord('2026-11-01', 90000, 'Home & Kitchen', 1),
-      makeRecord('2026-11-02', 90000, 'Home & Kitchen', 2),
-      makeRecord('2026-11-03', 90000, 'Home & Kitchen', 3),
-      makeRecord('2026-11-04', 90000, 'Home & Kitchen', 4),
-    ];
+  it('builds 7-day projected depletion curve with stockout day markers', () => {
+    const prod = makeProduct({
+      productName: 'Fast Item',
+      currentStock: 20,
+      dailySales: 10,
+      unitPrice: 1000,
+      lastUpdated: '2026-12-09',
+    });
 
-    const analyzed = detectAnomalies(records, { method: 'zscore', zThreshold: 2.0 });
-    expect(analyzed.every((r) => !r.isAnomaly)).toBe(true);
-    expect(analyzed.every((r) => Number.isFinite(r.zScore) && r.zScore === 0)).toBe(true);
+    const result = runInventoryAnalysis([prod], '2026-12-09');
+    expect(result.depletionSeries).toHaveLength(8);
+    expect(result.depletionSeries[0].projectedStockValueInr).toBe(20000);
+    expect(result.depletionSeries[2].projectedStockValueInr).toBe(0);
+    expect(result.depletionSeries[2].stockoutEventsCount).toBe(1);
+    expect(result.depletionSeries[7].date).toBe(addDaysToIsoDate('2026-12-09', 7));
   });
 
-  it('forecasts 7 future days with exact linear trend and widening confidence intervals', () => {
-    const records: RawRecord[] = Array.from({ length: 10 }, (_, i) =>
-      makeRecord(`2026-11-${String(i + 1).padStart(2, '0')}`, 1000 + 500 * i, 'Groceries & FMCG', i + 1)
-    );
-    const analyzed = detectAnomalies(records);
-    const daily = buildDailySeries(analyzed);
-    const forecast = forecastTimeSeries(daily, 7);
+  it('analyzes the 16-SKU sample across Fashion, Electronics, Beauty, and Footwear with store health tiers', () => {
+    const sample = getSampleMallInventoryData();
+    const result = runInventoryAnalysis(sample);
 
-    expect(forecast.points).toHaveLength(7);
-    expect(forecast.slopePerDay).toBeCloseTo(500, 2);
-    expect(forecast.rSquared).toBeCloseTo(1, 3);
-    expect(forecast.points[0].date).toBe('2026-11-11');
-    expect(forecast.points[0].predicted).toBeCloseTo(6000, 1);
-    expect(forecast.points[6].date).toBe('2026-11-17');
-    expect(forecast.points[6].predicted).toBeCloseTo(9000, 1);
-    expect(forecast.projectedTotal).toBeCloseTo(52500, 1);
-  });
+    expect(result.products).toHaveLength(16);
+    expect(result.departmentBreakdown.map((d) => d.name).sort()).toEqual([
+      'Beauty',
+      'Electronics',
+      'Fashion',
+      'Footwear',
+    ]);
+    expect(result.criticalCount).toBe(3); // Fashion, Electronics, Beauty each have 1 critical SKU
+    expect(result.departmentBreakdown.find((d) => d.name === 'Footwear')?.healthTier).toBe('warning');
+    expect(result.urgentActions).toHaveLength(3);
 
-  it('identifies top mall department, busiest day of week, and growth trend', () => {
-    const records: RawRecord[] = [
-      makeRecord('2026-11-02', 80000, 'Groceries & FMCG', 1), // Mon
-      makeRecord('2026-11-03', 82000, 'Groceries & FMCG', 2), // Tue
-      makeRecord('2026-11-06', 180000, 'Electronics & Gadgets', 3), // Fri
-      makeRecord('2026-11-09', 95000, 'Groceries & FMCG', 4), // Mon
-      makeRecord('2026-11-13', 210000, 'Electronics & Gadgets', 5), // Fri
-    ];
-    const analyzed = detectAnomalies(records);
-    const daily = buildDailySeries(analyzed);
-    const patterns = analyzePatterns(analyzed, daily);
-
-    expect(patterns.topCategory?.name).toBe('Electronics & Gadgets');
-    expect(patterns.topCategory?.total).toBe(390000);
-    expect(patterns.peakDayOfWeek?.day).toBe('Friday');
-    expect(patterns.trendDirection).toBe('up');
-    expect(patterns.trendPercent).toBeGreaterThan(0);
-  });
-
-  it('detects the 3 mall anomalies (₹2,85,000, ₹12,000, ₹2,40,000) in the 30-day sample dataset', () => {
-    const sample = getSampleBusinessData();
-    expect(sample).toHaveLength(30);
-
-    const departments = new Set(sample.map((s) => s.category));
-    expect(departments).toEqual(
-      new Set([
-        'Groceries & FMCG',
-        'Fashion & Apparel',
-        'Electronics & Gadgets',
-        'Home & Kitchen',
-        'Beauty & Personal Care',
-      ])
-    );
-
-    const zResult = runIntelligenceAnalysis(sample, { method: 'zscore', zThreshold: 2.0 });
-    expect(zResult.anomalies).toHaveLength(3);
-    expect(zResult.anomalies.map((a) => a.amount)).toEqual([285000, 12000, 240000]);
-    expect(zResult.forecast.points).toHaveLength(7);
-
-    const iqrResult = runIntelligenceAnalysis(sample, { method: 'iqr', iqrMultiplier: 1.5 });
-    expect(iqrResult.anomalies).toHaveLength(3);
+    expect(getStoreTheme('ALL').greeting).toBe('Hello, Mall Manager 👋');
+    expect(getStoreTheme('Fashion').emoji).toBe('👗');
+    expect(getStoreTheme('Electronics').emoji).toBe('📱');
+    expect(getStoreTheme('Beauty').emoji).toBe('💄');
+    expect(getStoreTheme('Footwear').emoji).toBe('👟');
   });
 });

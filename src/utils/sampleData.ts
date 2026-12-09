@@ -1,73 +1,230 @@
-import type { RawRecord } from '../types/data';
-import { parseNormalizedDate } from './csvParser';
+import type { ProductInventoryRow } from '../types/data';
 
-interface SampleRowSeed {
-  date: string;
+interface MallProductSeed {
+  sku: string;
+  productName: string;
   category: string;
-  amount: number;
+  storeName: string;
+  currentStock: number;
+  dailySales: number;
+  unitPrice: number;
+  lastUpdated: string;
   notes: string;
 }
 
+const REFERENCE_DATE = '2026-12-09';
+
 /**
- * 30 realistic days of Indian Shopping Mall / Supermarket stock & inventory records (in ₹ INR).
- * Departments: Groceries & FMCG, Fashion & Apparel, Electronics & Gadgets, Home & Kitchen, Beauty & Personal Care.
- * Includes 3 clear real-world stock anomalies:
- *  1) ₹2,85,000 incoming spike in Electronics & Gadgets (Weekend Mega Sale prep)
- *  2) ₹12,000 sudden drop in Groceries & FMCG (Supplier transport delay / stockout risk)
- *  3) ₹2,40,000 festive/weekend surge in Fashion & Apparel
+ * 16 realistic Indian Mall SKU records across Fashion 👗, Electronics 📱, Beauty 💄, and Footwear 👟.
+ * Includes Critical (<3 Days), Low Stock (<7 Days), Optimal, and Overstock / Dead-Stock Risk items.
  */
-const SAMPLE_SEEDS: SampleRowSeed[] = [
-  { date: '2026-11-09', category: 'Groceries & FMCG', amount: 96000, notes: 'Monday morning fresh produce & staples restock' },
-  { date: '2026-11-10', category: 'Fashion & Apparel', amount: 99500, notes: 'Midweek casual wear replenishment' },
-  { date: '2026-11-11', category: 'Home & Kitchen', amount: 101000, notes: 'Cookware and dining inventory arrival' },
-  { date: '2026-11-12', category: 'Beauty & Personal Care', amount: 104000, notes: 'Skincare & fragrance counter restock' },
-  { date: '2026-11-13', category: 'Electronics & Gadgets', amount: 112000, notes: 'Friday smartphone & accessory stock prep' },
-  { date: '2026-11-14', category: 'Groceries & FMCG', amount: 115000, notes: 'Saturday high-footfall supermarket restock' },
-  { date: '2026-11-15', category: 'Home & Kitchen', amount: 103500, notes: 'Sunday home decor & appliance replenishment' },
-  { date: '2026-11-16', category: 'Beauty & Personal Care', amount: 98000, notes: 'Routine cosmetics distributor delivery' },
-  { date: '2026-11-17', category: 'Electronics & Gadgets', amount: 285000, notes: 'Weekend Mega Sale prep — bulk TV & smartphone shipment' },
-  { date: '2026-11-18', category: 'Groceries & FMCG', amount: 105000, notes: 'Packaged food and dairy restock' },
-  { date: '2026-11-19', category: 'Fashion & Apparel', amount: 109000, notes: 'Ethnic & winter collection shelf refill' },
-  { date: '2026-11-20', category: 'Electronics & Gadgets', amount: 114000, notes: 'Friday audio & laptop accessories delivery' },
-  { date: '2026-11-21', category: 'Fashion & Apparel', amount: 118500, notes: 'Saturday family shopping rush stock' },
-  { date: '2026-11-22', category: 'Home & Kitchen', amount: 106000, notes: 'Weekend kitchenware & bedding refill' },
-  { date: '2026-11-23', category: 'Beauty & Personal Care', amount: 102000, notes: 'Monday personal care inventory check-in' },
-  { date: '2026-11-24', category: 'Groceries & FMCG', amount: 107500, notes: 'Beverages & pantry bulk replenishment' },
-  { date: '2026-11-25', category: 'Groceries & FMCG', amount: 12000, notes: 'Supplier highway transport delay — stockout risk' },
-  { date: '2026-11-26', category: 'Home & Kitchen', amount: 111000, notes: 'Thursday small-appliance showroom restock' },
-  { date: '2026-11-27', category: 'Electronics & Gadgets', amount: 116500, notes: 'Friday weekend-ready electronics restock' },
-  { date: '2026-11-28', category: 'Groceries & FMCG', amount: 119000, notes: 'Saturday supermarket peak demand refill' },
-  { date: '2026-11-29', category: 'Fashion & Apparel', amount: 240000, notes: 'Festive & wedding weekend surge — heavy apparel restock' },
-  { date: '2026-11-30', category: 'Beauty & Personal Care', amount: 108000, notes: 'Month-end grooming & gift-set restock' },
-  { date: '2026-12-01', category: 'Groceries & FMCG', amount: 110500, notes: 'December opening staples & snacks delivery' },
-  { date: '2026-12-02', category: 'Home & Kitchen', amount: 109500, notes: 'Midweek dining & storage containers arrival' },
-  { date: '2026-12-03', category: 'Electronics & Gadgets', amount: 115000, notes: 'Thursday smartwatches & audio restock' },
-  { date: '2026-12-04', category: 'Fashion & Apparel', amount: 120500, notes: 'Friday winter jackets & footwear stock' },
-  { date: '2026-12-05', category: 'Groceries & FMCG', amount: 122000, notes: 'Saturday weekend grocery replenishment' },
-  { date: '2026-12-06', category: 'Beauty & Personal Care', amount: 111500, notes: 'Sunday holiday gift-box restock' },
-  { date: '2026-12-07', category: 'Home & Kitchen', amount: 113000, notes: 'Monday festive dining & decor restock' },
-  { date: '2026-12-08', category: 'Fashion & Apparel', amount: 117500, notes: 'Tuesday steady winter collection arrival' },
+const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
+  // Fashion 👗
+  {
+    sku: 'FSH-101',
+    productName: 'Festive Kurta & Winter Jacket Set',
+    category: 'Fashion',
+    storeName: 'Zara Atrium',
+    currentStock: 26,
+    dailySales: 13,
+    unitPrice: 2800,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'High wedding-season demand — urgent restock',
+  },
+  {
+    sku: 'FSH-104',
+    productName: 'Oversized Linen Resort Shirt',
+    category: 'Fashion',
+    storeName: 'H&M Ground Floor',
+    currentStock: 45,
+    dailySales: 9,
+    unitPrice: 2299,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Steady weekend apparel velocity',
+  },
+  {
+    sku: 'FSH-109',
+    productName: 'Slim Fit Indigo Denim Jeans',
+    category: 'Fashion',
+    storeName: 'Levi’s Studio',
+    currentStock: 180,
+    dailySales: 12,
+    unitPrice: 2699,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Optimal 15-day floor supply',
+  },
+  {
+    sku: 'FSH-115',
+    productName: 'Heavy Wool Trench Overcoat',
+    category: 'Fashion',
+    storeName: 'Mango Boutique',
+    currentStock: 140,
+    dailySales: 3,
+    unitPrice: 5400,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Slow-moving winter luxury stock (46+ days cover)',
+  },
+
+  // Electronics 📱
+  {
+    sku: 'ELC-201',
+    productName: 'Wireless ANC Earbuds Pro',
+    category: 'Electronics',
+    storeName: 'Croma 2nd Floor',
+    currentStock: 22,
+    dailySales: 11,
+    unitPrice: 4499,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Mega-sale surge depleted display inventory',
+  },
+  {
+    sku: 'ELC-207',
+    productName: 'AMOLED Smartwatch Series 5',
+    category: 'Electronics',
+    storeName: 'Reliance Digital',
+    currentStock: 40,
+    dailySales: 8,
+    unitPrice: 3999,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Strong gifting demand — low buffer',
+  },
+  {
+    sku: 'ELC-212',
+    productName: '65W GaN Fast Charger Duo',
+    category: 'Electronics',
+    storeName: 'Imagine Apple',
+    currentStock: 196,
+    dailySales: 14,
+    unitPrice: 1899,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Healthy 14-day tech accessory buffer',
+  },
+  {
+    sku: 'ELC-219',
+    productName: '55-inch 4K QLED Smart TV',
+    category: 'Electronics',
+    storeName: 'Reliance Digital',
+    currentStock: 72,
+    dailySales: 2,
+    unitPrice: 42000,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Bulk shipment tying up capital (36 days cover)',
+  },
+
+  // Beauty 💄
+  {
+    sku: 'BTY-302',
+    productName: 'Hydrating Hyaluronic Glow Serum',
+    category: 'Beauty',
+    storeName: 'Nykaa Luxe',
+    currentStock: 20,
+    dailySales: 10,
+    unitPrice: 1450,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Influencer promo spike — critical stockout risk',
+  },
+  {
+    sku: 'BTY-306',
+    productName: 'Matte Liquid Lipstick Festive Kit',
+    category: 'Beauty',
+    storeName: 'Sephora 1st Floor',
+    currentStock: 55,
+    dailySales: 11,
+    unitPrice: 2850,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Fast-moving holiday gift counter SKU',
+  },
+  {
+    sku: 'BTY-311',
+    productName: 'Vitamin C Brightening Cream',
+    category: 'Beauty',
+    storeName: 'Forest Essentials',
+    currentStock: 162,
+    dailySales: 9,
+    unitPrice: 1750,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Balanced 18-day skincare shelf stock',
+  },
+  {
+    sku: 'BTY-318',
+    productName: 'Artisan Oud Eau De Parfum',
+    category: 'Beauty',
+    storeName: 'Sephora 1st Floor',
+    currentStock: 120,
+    dailySales: 2,
+    unitPrice: 4900,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Overstocked fragrance line (60 days cover)',
+  },
+
+  // Footwear 👟
+  {
+    sku: 'FTW-401',
+    productName: 'Air Zoom Marathon Running Shoes',
+    category: 'Footwear',
+    storeName: 'Nike Flagship',
+    currentStock: 135,
+    dailySales: 9,
+    unitPrice: 7495,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'High-margin athletic bestseller — optimal stock',
+  },
+  {
+    sku: 'FTW-405',
+    productName: 'Formal Italian Leather Loafers',
+    category: 'Footwear',
+    storeName: 'Bata Ground Floor',
+    currentStock: 36,
+    dailySales: 6,
+    unitPrice: 2499,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Office-wear demand climbing — low buffer',
+  },
+  {
+    sku: 'FTW-410',
+    productName: 'Classic Canvas Street Sneakers',
+    category: 'Footwear',
+    storeName: 'Puma Atrium',
+    currentStock: 210,
+    dailySales: 12,
+    unitPrice: 3299,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Strong daily throughput with optimal buffer',
+  },
+  {
+    sku: 'FTW-416',
+    productName: 'Suede Chelsea Winter Boots',
+    category: 'Footwear',
+    storeName: 'Aldo 1st Floor',
+    currentStock: 105,
+    dailySales: 3,
+    unitPrice: 5990,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Slow-moving premium boots (35 days cover)',
+  },
 ];
 
-export function getSampleBusinessData(): RawRecord[] {
-  return SAMPLE_SEEDS.map((seed, index) => {
-    const parsed = parseNormalizedDate(seed.date)!;
-    return {
-      id: `sample-${index + 1}-${seed.date}`,
-      date: parsed.date,
-      timestamp: parsed.timestamp,
-      category: seed.category,
-      amount: seed.amount,
-      notes: seed.notes,
-      rawRowIndex: index + 2,
-    };
-  });
+export function getSampleMallInventoryData(): ProductInventoryRow[] {
+  return MALL_PRODUCT_SEEDS.map((seed, index) => ({
+    id: `mall-sku-${index + 1}-${seed.sku}`,
+    sku: seed.sku,
+    productName: seed.productName,
+    category: seed.category,
+    storeName: seed.storeName,
+    currentStock: seed.currentStock,
+    dailySales: seed.dailySales,
+    unitPrice: seed.unitPrice,
+    lastUpdated: seed.lastUpdated,
+    notes: seed.notes,
+    rawRowIndex: index + 2,
+  }));
 }
 
 export function getSampleCsvString(): string {
-  const header = 'Date,Department,Stock Value (INR),Notes';
-  const rows = SAMPLE_SEEDS.map(
-    (row) => `${row.date},"${row.category}",${row.amount},"${row.notes}"`
+  const header = 'SKU,Product,Category,Store_Name,Current_Stock,Daily_Sales,Unit_Price_INR,Last_Updated,Notes';
+  const rows = MALL_PRODUCT_SEEDS.map(
+    (row) =>
+      `${row.sku},"${row.productName.replace(/"/g, '""')}","${row.category}","${row.storeName}",${row.currentStock},${row.dailySales},${row.unitPrice},${row.lastUpdated},"${row.notes}"`
   );
   return [header, ...rows].join('\n');
 }

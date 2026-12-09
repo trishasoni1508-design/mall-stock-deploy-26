@@ -1,21 +1,20 @@
 import type {
-  AnalysisResult,
-  AnalyzedRecord,
-  AnomalyMethod,
-  CategoryStat,
-  DailyPoint,
-  ForecastPoint,
-  ForecastResult,
-  PatternInsights,
-  RawRecord,
+  AnalyzedProduct,
+  DepartmentSummary,
+  DepletionPoint,
+  InventoryAnalysisResult,
+  ProductInventoryRow,
+  RiskStatus,
+  UrgentRestockAction,
 } from '../types/data';
+import { getStoreEmoji } from './storeThemes';
 
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const SHORT_DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MS_PER_DAY = 86_400_000;
+const SAFETY_BUFFER_DAYS = 14;
+const ESTIMATED_RETAIL_MARGIN = 0.28; // 28% gross retail margin for projected 14-day profit
 
 /**
- * Formats currency values in Indian Rupees (₹) using Indian numbering system (en-IN).
+ * Formats currency values in Indian Rupees (₹) using the Indian numbering system (en-IN).
  */
 export function formatCurrency(value: number): string {
   const sign = value < 0 ? '-' : '';
@@ -26,342 +25,7 @@ export function formatCurrency(value: number): string {
   })}`;
 }
 
-export function calculateMean(values: number[]): number {
-  if (values.length === 0) return 0;
-  let sum = 0;
-  for (const v of values) {
-    sum += v;
-  }
-  return sum / values.length;
-}
-
-/**
- * Computes sample standard deviation (Bessel-corrected for n > 1).
- */
-export function calculateStdDev(values: number[], providedMean?: number): number {
-  if (values.length <= 1) return 0;
-  const mean = providedMean ?? calculateMean(values);
-  let sumSq = 0;
-  for (const v of values) {
-    const diff = v - mean;
-    sumSq += diff * diff;
-  }
-  return Math.sqrt(sumSq / (values.length - 1));
-}
-
-/**
- * Computes a quantile using linear interpolation on a pre-sorted ascending array.
- */
-export function calculatePercentile(sortedAsc: number[], p: number): number {
-  if (sortedAsc.length === 0) return 0;
-  if (sortedAsc.length === 1) return sortedAsc[0];
-
-  const clampedP = Math.max(0, Math.min(1, p));
-  const index = (sortedAsc.length - 1) * clampedP;
-  const lower = Math.floor(index);
-  const upper = Math.ceil(index);
-  if (lower === upper) return sortedAsc[lower];
-
-  const weight = index - lower;
-  return sortedAsc[lower] * (1 - weight) + sortedAsc[upper] * weight;
-}
-
-export function calculateQuartiles(values: number[]): {
-  q1: number;
-  median: number;
-  q3: number;
-  iqr: number;
-} {
-  if (values.length === 0) {
-    return { q1: 0, median: 0, q3: 0, iqr: 0 };
-  }
-  const sorted = [...values].sort((a, b) => a - b);
-  const q1 = calculatePercentile(sorted, 0.25);
-  const median = calculatePercentile(sorted, 0.5);
-  const q3 = calculatePercentile(sorted, 0.75);
-  return {
-    q1,
-    median,
-    q3,
-    iqr: q3 - q1,
-  };
-}
-
-export interface AnomalyDetectionOptions {
-  method?: AnomalyMethod;
-  zThreshold?: number;
-  iqrMultiplier?: number;
-}
-
-function buildPlainEnglishAlertReason(
-  record: RawRecord,
-  direction: 'spike' | 'drop',
-  mean: number
-): string {
-  const formattedAmount = formatCurrency(record.amount);
-  const formattedAvg = formatCurrency(Math.round(mean));
-  const contextNote = record.notes ? ` (${record.notes})` : '';
-
-  if (direction === 'spike') {
-    if (mean > 0 && record.amount >= mean * 1.4) {
-      const ratio = (record.amount / mean).toFixed(1);
-      return `Unusual Stock Spike: ${formattedAmount} worth of ${record.category} arrived, which is ${ratio}x higher than the usual daily average of ${formattedAvg}${contextNote}.`;
-    }
-    const diff = formatCurrency(Math.round(record.amount - mean));
-    return `Unusual Stock Spike: ${formattedAmount} in ${record.category} is ${diff} higher than the usual daily average of ${formattedAvg}${contextNote}.`;
-  }
-
-  if (mean > 0 && record.amount < mean) {
-    const dropPct = Math.round(((mean - record.amount) / mean) * 100);
-    return `Sudden Stock Drop: Only ${formattedAmount} recorded in ${record.category} — ${dropPct}% lower than the usual daily average of ${formattedAvg}${contextNote}.`;
-  }
-
-  const diff = formatCurrency(Math.round(Math.abs(mean - record.amount)));
-  return `Sudden Stock Drop: ${formattedAmount} in ${record.category} fell ${diff} below the usual daily average of ${formattedAvg}${contextNote}.`;
-}
-
-/**
- * Flags statistical spikes and drops using either Z-Score or IQR fences,
- * attaching a plain-English retail explanation (free of math jargon) for every flagged row.
- */
-export function detectAnomalies(
-  records: RawRecord[],
-  options: AnomalyDetectionOptions = {}
-): AnalyzedRecord[] {
-  const method = options.method ?? 'zscore';
-  const zThreshold = options.zThreshold ?? 2.0;
-  const iqrMultiplier = options.iqrMultiplier ?? 1.5;
-
-  if (records.length === 0) return [];
-
-  const amounts = records.map((r) => r.amount);
-  const mean = calculateMean(amounts);
-  const stdDev = calculateStdDev(amounts, mean);
-  const { q1, q3, iqr } = calculateQuartiles(amounts);
-  const lowerFence = q1 - iqrMultiplier * iqr;
-  const upperFence = q3 + iqrMultiplier * iqr;
-
-  const canEvaluateZ = records.length >= 3 && stdDev > 1e-9;
-  const canEvaluateIqr = records.length >= 4 && iqr > 1e-9;
-
-  return records.map((record) => {
-    const zScore = canEvaluateZ ? (record.amount - mean) / stdDev : 0;
-    const percentFromAverage =
-      Math.abs(mean) > 1e-6 ? ((record.amount - mean) / Math.abs(mean)) * 100 : 0;
-
-    let isAnomaly = false;
-    let anomalyDirection: 'spike' | 'drop' | null = null;
-    let anomalyReason: string | null = null;
-
-    if (method === 'zscore') {
-      if (canEvaluateZ && Math.abs(zScore) >= zThreshold) {
-        isAnomaly = true;
-        anomalyDirection = zScore >= 0 ? 'spike' : 'drop';
-        anomalyReason = buildPlainEnglishAlertReason(record, anomalyDirection, mean);
-      }
-    } else if (canEvaluateIqr) {
-      if (record.amount > upperFence) {
-        isAnomaly = true;
-        anomalyDirection = 'spike';
-        anomalyReason = buildPlainEnglishAlertReason(record, 'spike', mean);
-      } else if (record.amount < lowerFence) {
-        isAnomaly = true;
-        anomalyDirection = 'drop';
-        anomalyReason = buildPlainEnglishAlertReason(record, 'drop', mean);
-      }
-    }
-
-    return {
-      ...record,
-      isAnomaly,
-      zScore: Number(zScore.toFixed(3)),
-      percentFromAverage: Number(percentFromAverage.toFixed(1)),
-      iqrBounds: {
-        q1,
-        q3,
-        iqr,
-        lowerFence,
-        upperFence,
-      },
-      anomalyDirection,
-      anomalyReason,
-    };
-  });
-}
-
-/**
- * Aggregates analyzed records by calendar date (YYYY-MM-DD) in chronological order.
- */
-export function buildDailySeries(records: AnalyzedRecord[]): DailyPoint[] {
-  if (records.length === 0) return [];
-
-  const grouped = new Map<string, DailyPoint>();
-
-  for (const rec of records) {
-    const existing = grouped.get(rec.date);
-    if (!existing) {
-      grouped.set(rec.date, {
-        date: rec.date,
-        total: rec.amount,
-        count: 1,
-        hasAnomaly: rec.isAnomaly,
-        anomalyCount: rec.isAnomaly ? 1 : 0,
-        anomalyReasons: rec.isAnomaly && rec.anomalyReason ? [rec.anomalyReason] : [],
-      });
-    } else {
-      existing.total += rec.amount;
-      existing.count += 1;
-      if (rec.isAnomaly) {
-        existing.hasAnomaly = true;
-        existing.anomalyCount += 1;
-        if (rec.anomalyReason) {
-          existing.anomalyReasons.push(rec.anomalyReason);
-        }
-      }
-    }
-  }
-
-  return Array.from(grouped.values()).sort((a, b) => a.date.localeCompare(b.date));
-}
-
-/**
- * Extracts department leaders, busiest day of week, and period-over-period stock flow trends.
- */
-export function analyzePatterns(
-  records: AnalyzedRecord[],
-  dailySeries: DailyPoint[]
-): PatternInsights {
-  if (records.length === 0) {
-    return {
-      totalValue: 0,
-      averageValue: 0,
-      medianValue: 0,
-      stdDev: 0,
-      recordCount: 0,
-      dateRange: { start: '', end: '' },
-      topCategory: null,
-      categoryBreakdown: [],
-      peakDayOfWeek: null,
-      dayOfWeekBreakdown: [],
-      trendDirection: 'flat',
-      trendPercent: 0,
-      trendSummary: 'Not enough daily records yet to spot a clear trend.',
-    };
-  }
-
-  const amounts = records.map((r) => r.amount);
-  const totalValue = amounts.reduce((sum, v) => sum + v, 0);
-  const averageValue = totalValue / records.length;
-  const stdDev = calculateStdDev(amounts, averageValue);
-  const { median } = calculateQuartiles(amounts);
-
-  // Department aggregation
-  const catMap = new Map<string, { total: number; absTotal: number; count: number }>();
-  for (const r of records) {
-    const entry = catMap.get(r.category) ?? { total: 0, absTotal: 0, count: 0 };
-    entry.total += r.amount;
-    entry.absTotal += Math.abs(r.amount);
-    entry.count += 1;
-    catMap.set(r.category, entry);
-  }
-
-  const totalAbsMagnitude = Array.from(catMap.values()).reduce((s, c) => s + c.absTotal, 0) || 1;
-  const categoryBreakdown: CategoryStat[] = Array.from(catMap.entries())
-    .map(([name, stats]) => ({
-      name,
-      total: stats.total,
-      absTotal: stats.absTotal,
-      count: stats.count,
-      average: stats.total / stats.count,
-      sharePercent: (stats.absTotal / totalAbsMagnitude) * 100,
-    }))
-    .sort((a, b) => b.absTotal - a.absTotal);
-
-  const topCategory = categoryBreakdown[0] ?? null;
-
-  // Day-of-week aggregation based on daily totals
-  const dowStats = Array.from({ length: 7 }, (_, i) => ({
-    day: DAY_NAMES[i],
-    shortDay: SHORT_DAY_NAMES[i],
-    total: 0,
-    count: 0,
-    average: 0,
-  }));
-
-  for (const dayPoint of dailySeries) {
-    const [year, month, day] = dayPoint.date.split('-').map(Number);
-    const dow = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-    dowStats[dow].total += dayPoint.total;
-    dowStats[dow].count += 1;
-  }
-
-  for (const stat of dowStats) {
-    stat.average = stat.count > 0 ? stat.total / stat.count : 0;
-  }
-
-  const activeDays = dowStats.filter((d) => d.count > 0);
-  const peakDayOfWeek =
-    activeDays.length > 0
-      ? [...activeDays].sort((a, b) => b.average - a.average)[0]
-      : null;
-
-  // Trend analysis: compare first half vs second half of the chronological daily series
-  let trendDirection: 'up' | 'down' | 'flat' = 'flat';
-  let trendPercent = 0;
-  let trendSummary = 'Steady daily stock flow across the observed timeframe.';
-
-  if (dailySeries.length >= 4) {
-    const midpoint = Math.floor(dailySeries.length / 2);
-    const firstHalfAvg = calculateMean(dailySeries.slice(0, midpoint).map((d) => d.total));
-    const secondHalfAvg = calculateMean(dailySeries.slice(midpoint).map((d) => d.total));
-
-    if (Math.abs(firstHalfAvg) > 1e-6) {
-      trendPercent = ((secondHalfAvg - firstHalfAvg) / Math.abs(firstHalfAvg)) * 100;
-    } else if (Math.abs(secondHalfAvg) > 1e-6) {
-      trendPercent = secondHalfAvg > 0 ? 100 : -100;
-    }
-
-    if (trendPercent >= 2) {
-      trendDirection = 'up';
-      trendSummary = `Stock flow grew by +${trendPercent.toFixed(1)}% in the second half (${formatCurrency(Math.round(secondHalfAvg))}/day) compared to the first half (${formatCurrency(Math.round(firstHalfAvg))}/day).`;
-    } else if (trendPercent <= -2) {
-      trendDirection = 'down';
-      trendSummary = `Stock flow slowed by ${trendPercent.toFixed(1)}% in the second half (${formatCurrency(Math.round(secondHalfAvg))}/day) compared to the first half (${formatCurrency(Math.round(firstHalfAvg))}/day).`;
-    } else {
-      trendDirection = 'flat';
-      trendSummary = `Steady stock flow (${trendPercent >= 0 ? '+' : ''}${trendPercent.toFixed(1)}%) between the opening and recent halves.`;
-    }
-  } else if (dailySeries.length >= 2) {
-    const first = dailySeries[0].total;
-    const last = dailySeries[dailySeries.length - 1].total;
-    if (Math.abs(first) > 1e-6) {
-      trendPercent = ((last - first) / Math.abs(first)) * 100;
-      trendDirection = trendPercent >= 2 ? 'up' : trendPercent <= -2 ? 'down' : 'flat';
-      trendSummary = `Overall change of ${trendPercent >= 0 ? '+' : ''}${trendPercent.toFixed(1)}% from start to end.`;
-    }
-  }
-
-  return {
-    totalValue,
-    averageValue,
-    medianValue: median,
-    stdDev,
-    recordCount: records.length,
-    dateRange: {
-      start: dailySeries[0]?.date ?? records[0].date,
-      end: dailySeries[dailySeries.length - 1]?.date ?? records[records.length - 1].date,
-    },
-    topCategory,
-    categoryBreakdown,
-    peakDayOfWeek,
-    dayOfWeekBreakdown: dowStats,
-    trendDirection,
-    trendPercent,
-    trendSummary,
-  };
-}
-
-function addDaysToIsoDate(isoDate: string, daysToAdd: number): string {
+export function addDaysToIsoDate(isoDate: string, daysToAdd: number): string {
   const [y, m, d] = isoDate.split('-').map(Number);
   const utc = Date.UTC(y, m - 1, d) + daysToAdd * MS_PER_DAY;
   const next = new Date(utc);
@@ -371,158 +35,319 @@ function addDaysToIsoDate(isoDate: string, daysToAdd: number): string {
   return `${yy}-${mm}-${dd}`;
 }
 
-/**
- * Forecasts the next `horizonDays` (default 7) using linear trend projection
- * paired with a trailing 7-day average baseline and expected confidence range.
- */
-export function forecastTimeSeries(
-  dailySeries: DailyPoint[],
-  horizonDays = 7
-): ForecastResult {
-  if (dailySeries.length === 0 || horizonDays <= 0) {
+export function classifyRiskStatus(daysUntilStockout: number | null): {
+  riskStatus: RiskStatus;
+  riskLabel: AnalyzedProduct['riskLabel'];
+} {
+  if (daysUntilStockout === null || daysUntilStockout >= 30) {
     return {
-      points: [],
-      projectedTotal: 0,
-      projectedDailyAverage: 0,
-      slopePerDay: 0,
-      intercept: 0,
-      rSquared: 0,
-      confidenceLevelLabel: 'Expected Range',
-      methodSummary: 'No historical daily records available for forecasting.',
+      riskStatus: 'overstock',
+      riskLabel: 'Overstock / Slow Moving',
     };
   }
-
-  const n = dailySeries.length;
-  const yValues = dailySeries.map((d) => d.total);
-  const lastDate = dailySeries[n - 1].date;
-
-  // Trailing moving average over up to 7 recent days
-  const windowSize = Math.min(7, n);
-  const movingAverage = calculateMean(yValues.slice(n - windowSize));
-
-  if (n === 1) {
-    const base = yValues[0];
-    const margin = Math.max(Math.abs(base) * 0.15, 100);
-    const points: ForecastPoint[] = Array.from({ length: horizonDays }, (_, idx) => ({
-      date: addDaysToIsoDate(lastDate, idx + 1),
-      predicted: Number(base.toFixed(2)),
-      lowerBound: Number((base - margin).toFixed(2)),
-      upperBound: Number((base + margin).toFixed(2)),
-      movingAverage: Number(base.toFixed(2)),
-    }));
+  if (daysUntilStockout < 3) {
     return {
-      points,
-      projectedTotal: Number((base * horizonDays).toFixed(2)),
-      projectedDailyAverage: Number(base.toFixed(2)),
-      slopePerDay: 0,
-      intercept: base,
-      rSquared: 0,
-      confidenceLevelLabel: 'Estimated ±15% Range',
-      methodSummary: 'Single-day stock baseline carried forward across the next 7 days.',
+      riskStatus: 'critical',
+      riskLabel: 'Critical (<3 Days)',
     };
   }
-
-  // OLS Linear Regression: y = intercept + slope * x, where x = 0..n-1
-  const xMean = (n - 1) / 2;
-  const yMean = calculateMean(yValues);
-
-  let sxx = 0;
-  let sxy = 0;
-  let syy = 0;
-
-  for (let i = 0; i < n; i += 1) {
-    const dx = i - xMean;
-    const dy = yValues[i] - yMean;
-    sxx += dx * dx;
-    sxy += dx * dy;
-    syy += dy * dy;
+  if (daysUntilStockout < 7) {
+    return {
+      riskStatus: 'low',
+      riskLabel: 'Low Stock (<7 Days)',
+    };
   }
-
-  const slope = sxx > 0 ? sxy / sxx : 0;
-  const intercept = yMean - slope * xMean;
-
-  let sse = 0;
-  for (let i = 0; i < n; i += 1) {
-    const fitted = intercept + slope * i;
-    const residual = yValues[i] - fitted;
-    sse += residual * residual;
-  }
-
-  const rSquared = syy > 1e-9 ? Math.max(0, Math.min(1, 1 - sse / syy)) : 1;
-  const dof = Math.max(1, n - 2);
-  const residualStdError = Math.sqrt(sse / dof);
-
-  // 95% prediction interval multiplier
-  const zCrit = 1.96;
-
-  const points: ForecastPoint[] = [];
-  for (let h = 1; h <= horizonDays; h += 1) {
-    const xFuture = n - 1 + h;
-    const predicted = intercept + slope * xFuture;
-    const leverage = 1 + 1 / n + (sxx > 0 ? Math.pow(xFuture - xMean, 2) / sxx : 0);
-    const margin = zCrit * residualStdError * Math.sqrt(leverage);
-
-    points.push({
-      date: addDaysToIsoDate(lastDate, h),
-      predicted: Number(predicted.toFixed(2)),
-      lowerBound: Number((predicted - margin).toFixed(2)),
-      upperBound: Number((predicted + margin).toFixed(2)),
-      movingAverage: Number(movingAverage.toFixed(2)),
-    });
-  }
-
-  const projectedTotal = points.reduce((sum, p) => sum + p.predicted, 0);
-  const projectedDailyAverage = projectedTotal / horizonDays;
-  const slopeSign = slope >= 0 ? '+' : '';
-  const trendWord = slope >= 0 ? 'daily growth' : 'daily decline';
-
   return {
-    points,
-    projectedTotal: Number(projectedTotal.toFixed(2)),
-    projectedDailyAverage: Number(projectedDailyAverage.toFixed(2)),
-    slopePerDay: Number(slope.toFixed(2)),
-    intercept: Number(intercept.toFixed(2)),
-    rSquared: Number(rSquared.toFixed(3)),
-    confidenceLevelLabel: 'Expected Range',
-    methodSummary: `Based on your ${n}-day mall trend (${slopeSign}${formatCurrency(Math.round(slope))}/day ${trendWord}) and recent ${windowSize}-day average (${formatCurrency(Math.round(movingAverage))}/day).`,
+    riskStatus: 'optimal',
+    riskLabel: 'Optimal',
   };
 }
 
-/**
- * Runs the complete mall inventory intelligence pipeline: alert detection,
- * daily aggregation, department/day patterns, and 7-day stock forecasting.
- */
-export function runIntelligenceAnalysis(
-  rawRecords: RawRecord[],
-  options: AnomalyDetectionOptions = {}
-): AnalysisResult {
-  const methodUsed = options.method ?? 'zscore';
-  const zThreshold = options.zThreshold ?? 2.0;
-  const iqrMultiplier = options.iqrMultiplier ?? 1.5;
+export function calculateMean(values: number[]): number {
+  if (values.length === 0) return 0;
+  return values.reduce((sum, v) => sum + v, 0) / values.length;
+}
 
-  const sorted = [...rawRecords].sort(
-    (a, b) => a.timestamp - b.timestamp || a.rawRowIndex - b.rawRowIndex
-  );
+export function calculateStdDev(values: number[], providedMean?: number): number {
+  if (values.length <= 1) return 0;
+  const mean = providedMean ?? calculateMean(values);
+  const sumSq = values.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0);
+  return Math.sqrt(sumSq / (values.length - 1));
+}
 
-  const records = detectAnomalies(sorted, {
-    method: methodUsed,
-    zThreshold,
-    iqrMultiplier,
-  });
+export function analyzeSingleProduct(
+  row: ProductInventoryRow,
+  referenceDate: string,
+  avgStockValueInr: number,
+  stockValueStdDev: number
+): AnalyzedProduct {
+  const safeStock = Math.max(0, row.currentStock);
+  const safeVelocity = Math.max(0, row.dailySales);
+  const safePrice = Math.max(0, row.unitPrice);
 
-  const dailySeries = buildDailySeries(records);
-  const anomalies = records.filter((r) => r.isAnomaly);
-  const patterns = analyzePatterns(records, dailySeries);
-  const forecast = forecastTimeSeries(dailySeries, 7);
+  const stockValueInr = Math.round(safeStock * safePrice);
+  const dailyRevenueInr = Math.round(safeVelocity * safePrice);
+  const estimatedProfit14dInr = Math.round(dailyRevenueInr * SAFETY_BUFFER_DAYS * ESTIMATED_RETAIL_MARGIN);
+
+  let daysUntilStockout: number | null = null;
+  let stockoutDate: string | null = null;
+  let stockoutLabel = 'No active daily sales';
+
+  if (safeVelocity > 0) {
+    const rawDays = safeStock / safeVelocity;
+    daysUntilStockout = Number(rawDays.toFixed(1));
+    const wholeDays = Math.max(0, Math.ceil(rawDays));
+    stockoutDate = addDaysToIsoDate(referenceDate, wholeDays);
+    const daysText = Number.isInteger(daysUntilStockout)
+      ? String(daysUntilStockout)
+      : daysUntilStockout.toFixed(1);
+    stockoutLabel = `Exhausts in ${daysText} day${daysUntilStockout === 1 ? '' : 's'} (${stockoutDate})`;
+  }
+
+  const safetyBufferUnits = Math.ceil(safeVelocity * SAFETY_BUFFER_DAYS);
+  const reorderQty = Math.max(0, safetyBufferUnits - safeStock);
+  const reorderBudgetInr = Math.round(reorderQty * safePrice);
+
+  const { riskStatus, riskLabel } = classifyRiskStatus(daysUntilStockout);
+
+  // Dead-stock capital: capital tied up in overstock / slow-moving products
+  const deadStockCapitalInr = riskStatus === 'overstock' ? stockValueInr : 0;
+
+  const zScore = stockValueStdDev > 1e-6 ? (stockValueInr - avgStockValueInr) / stockValueStdDev : 0;
+  let isAnomaly = false;
+  let anomalyReason: string | null = null;
+
+  if (riskStatus === 'critical' && daysUntilStockout !== null && stockoutDate) {
+    isAnomaly = true;
+    anomalyReason = `Critical Shortage: Only ${safeStock} units left (${safeVelocity}/day sales) — ${stockoutLabel}. Order +${reorderQty} units (${formatCurrency(reorderBudgetInr)}) for a 14-day buffer.`;
+  } else if (zScore >= 2.0 || riskStatus === 'overstock') {
+    isAnomaly = true;
+    anomalyReason = `Dead-Stock / Capital Lock: ${formatCurrency(stockValueInr)} tied up in ${safeStock} units (${daysUntilStockout ? `${daysUntilStockout} days of supply` : 'slow moving'}). Pause reorders to unlock working capital.`;
+  }
 
   return {
-    records,
-    dailySeries,
-    anomalies,
-    patterns,
-    forecast,
-    methodUsed,
-    zThreshold,
-    iqrMultiplier,
+    ...row,
+    stockValueInr,
+    dailyRevenueInr,
+    estimatedProfit14dInr,
+    deadStockCapitalInr,
+    daysUntilStockout,
+    stockoutDate,
+    stockoutLabel,
+    safetyBufferUnits,
+    reorderQty,
+    reorderBudgetInr,
+    riskStatus,
+    riskLabel,
+    isAnomaly,
+    anomalyReason,
+  };
+}
+
+export function buildDepletionSeries(
+  products: AnalyzedProduct[],
+  referenceDate: string,
+  horizonDays = 7
+): DepletionPoint[] {
+  const points: DepletionPoint[] = [];
+  const previouslyExhausted = new Set<string>();
+
+  for (let dayIndex = 0; dayIndex <= horizonDays; dayIndex += 1) {
+    const date = addDaysToIsoDate(referenceDate, dayIndex);
+    let projectedStockValueInr = 0;
+    let bufferedTargetValueInr = 0;
+    const newlyExhaustedNames: string[] = [];
+
+    for (const p of products) {
+      const remainingCurrent = Math.max(0, p.currentStock - p.dailySales * dayIndex);
+      projectedStockValueInr += remainingCurrent * p.unitPrice;
+
+      const bufferedStart = Math.max(p.currentStock, p.safetyBufferUnits);
+      const remainingBuffered = Math.max(0, bufferedStart - p.dailySales * dayIndex);
+      bufferedTargetValueInr += remainingBuffered * p.unitPrice;
+
+      if (p.dailySales > 0 && remainingCurrent <= 0 && !previouslyExhausted.has(p.id)) {
+        previouslyExhausted.add(p.id);
+        newlyExhaustedNames.push(p.productName);
+      }
+    }
+
+    points.push({
+      dayIndex,
+      date,
+      projectedStockValueInr: Math.round(projectedStockValueInr),
+      bufferedTargetValueInr: Math.round(bufferedTargetValueInr),
+      stockoutEventsCount: newlyExhaustedNames.length,
+      stockoutProductNames: newlyExhaustedNames,
+    });
+  }
+
+  return points;
+}
+
+/**
+ * Runs the complete Mall Store Intelligence pipeline across all products (or a filtered store subset).
+ */
+export function runInventoryAnalysis(
+  rawProducts: ProductInventoryRow[],
+  referenceDate = '2026-12-09'
+): InventoryAnalysisResult {
+  if (rawProducts.length === 0) {
+    return {
+      products: [],
+      referenceDate,
+      totalStockValueInr: 0,
+      totalUnitsOnHand: 0,
+      totalDailyBurnInr: 0,
+      totalProjectedProfit14dInr: 0,
+      totalDeadStockCapitalInr: 0,
+      totalReorderBudgetInr: 0,
+      totalReorderUnits: 0,
+      criticalCount: 0,
+      lowStockCount: 0,
+      optimalCount: 0,
+      overstockCount: 0,
+      fastMoverCount: 0,
+      anomalyCount: 0,
+      topDepartment: null,
+      departmentBreakdown: [],
+      urgentActions: [],
+      depletionSeries: [],
+    };
+  }
+
+  const effectiveRefDate =
+    rawProducts
+      .map((p) => p.lastUpdated)
+      .filter(Boolean)
+      .sort()
+      .pop() ?? referenceDate;
+
+  const rawValues = rawProducts.map((p) => Math.max(0, p.currentStock) * Math.max(0, p.unitPrice));
+  const avgValue = calculateMean(rawValues);
+  const valueStdDev = calculateStdDev(rawValues, avgValue);
+
+  const products = rawProducts
+    .map((row) => analyzeSingleProduct(row, effectiveRefDate, avgValue, valueStdDev))
+    .sort((a, b) => {
+      const aDays = a.daysUntilStockout ?? Number.POSITIVE_INFINITY;
+      const bDays = b.daysUntilStockout ?? Number.POSITIVE_INFINITY;
+      return aDays - bDays || b.reorderBudgetInr - a.reorderBudgetInr;
+    });
+
+  const totalStockValueInr = products.reduce((s, p) => s + p.stockValueInr, 0);
+  const totalUnitsOnHand = products.reduce((s, p) => s + Math.max(0, p.currentStock), 0);
+  const totalDailyBurnInr = products.reduce((s, p) => s + p.dailyRevenueInr, 0);
+  const totalProjectedProfit14dInr = products.reduce((s, p) => s + p.estimatedProfit14dInr, 0);
+  const totalDeadStockCapitalInr = products.reduce((s, p) => s + p.deadStockCapitalInr, 0);
+  const totalReorderBudgetInr = products.reduce((s, p) => s + p.reorderBudgetInr, 0);
+  const totalReorderUnits = products.reduce((s, p) => s + p.reorderQty, 0);
+
+  const criticalCount = products.filter((p) => p.riskStatus === 'critical').length;
+  const lowStockCount = products.filter((p) => p.riskStatus === 'low').length;
+  const optimalCount = products.filter((p) => p.riskStatus === 'optimal').length;
+  const overstockCount = products.filter((p) => p.riskStatus === 'overstock').length;
+  const fastMoverCount = products.filter((p) => p.riskStatus !== 'overstock').length;
+  const anomalyCount = products.filter((p) => p.isAnomaly).length;
+
+  // Store / Department aggregation
+  const deptMap = new Map<string, DepartmentSummary>();
+  for (const p of products) {
+    const existing = deptMap.get(p.category) ?? {
+      name: p.category,
+      emoji: getStoreEmoji(p.category),
+      productCount: 0,
+      totalStockUnits: 0,
+      totalStockValueInr: 0,
+      totalDailyRevenueInr: 0,
+      totalProfit14dInr: 0,
+      totalDeadStockCapitalInr: 0,
+      totalReorderBudgetInr: 0,
+      criticalCount: 0,
+      lowStockCount: 0,
+      criticalOrLowCount: 0,
+      healthScore: 100,
+      healthTier: 'healthy' as const,
+      sharePercent: 0,
+    };
+    existing.productCount += 1;
+    existing.totalStockUnits += Math.max(0, p.currentStock);
+    existing.totalStockValueInr += p.stockValueInr;
+    existing.totalDailyRevenueInr += p.dailyRevenueInr;
+    existing.totalProfit14dInr += p.estimatedProfit14dInr;
+    existing.totalDeadStockCapitalInr += p.deadStockCapitalInr;
+    existing.totalReorderBudgetInr += p.reorderBudgetInr;
+    if (p.riskStatus === 'critical') existing.criticalCount += 1;
+    if (p.riskStatus === 'low') existing.lowStockCount += 1;
+    if (p.riskStatus === 'critical' || p.riskStatus === 'low') {
+      existing.criticalOrLowCount += 1;
+    }
+    deptMap.set(p.category, existing);
+  }
+
+  const totalValueSafe = totalStockValueInr || 1;
+  const departmentBreakdown = Array.from(deptMap.values())
+    .map((d) => {
+      const penalty = d.criticalCount * 38 + d.lowStockCount * 16;
+      const healthScore = Math.max(15, Math.min(100, 100 - penalty));
+      const healthTier: DepartmentSummary['healthTier'] =
+        d.criticalCount > 0 ? 'critical' : d.lowStockCount > 0 ? 'warning' : 'healthy';
+
+      return {
+        ...d,
+        healthScore,
+        healthTier,
+        sharePercent: (d.totalStockValueInr / totalValueSafe) * 100,
+      };
+    })
+    .sort((a, b) => b.totalProfit14dInr - a.totalProfit14dInr);
+
+  const topDepartment = departmentBreakdown[0] ?? null;
+
+  const urgentActions: UrgentRestockAction[] = products
+    .filter((p) => p.reorderQty > 0 && p.daysUntilStockout !== null && p.stockoutDate !== null)
+    .slice(0, 3)
+    .map((p) => {
+      const daysLeft = p.daysUntilStockout!;
+      const stockoutDate = p.stockoutDate!;
+      const urgencyLead =
+        p.riskStatus === 'critical'
+          ? 'Immediate restock needed:'
+          : 'Restock soon:';
+      return {
+        productId: p.id,
+        productName: p.productName,
+        category: p.category,
+        daysLeft,
+        stockoutDate,
+        reorderQty: p.reorderQty,
+        reorderBudgetInr: p.reorderBudgetInr,
+        riskStatus: p.riskStatus,
+        plainEnglishSummary: `${urgencyLead} ${p.productName} (${p.category}) exhausts in ${daysLeft} day${daysLeft === 1 ? '' : 's'} (${stockoutDate}). Order +${p.reorderQty.toLocaleString('en-IN')} units (${formatCurrency(p.reorderBudgetInr)}) for a 14-day safety buffer.`,
+      };
+    });
+
+  const depletionSeries = buildDepletionSeries(products, effectiveRefDate, 7);
+
+  return {
+    products,
+    referenceDate: effectiveRefDate,
+    totalStockValueInr,
+    totalUnitsOnHand,
+    totalDailyBurnInr,
+    totalProjectedProfit14dInr,
+    totalDeadStockCapitalInr,
+    totalReorderBudgetInr,
+    totalReorderUnits,
+    criticalCount,
+    lowStockCount,
+    optimalCount,
+    overstockCount,
+    fastMoverCount,
+    anomalyCount,
+    topDepartment,
+    departmentBreakdown,
+    urgentActions,
+    depletionSeries,
   };
 }
