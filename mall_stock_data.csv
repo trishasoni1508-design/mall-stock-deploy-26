@@ -1,0 +1,11 @@
+Store_Name,Floor,Category,Product_Name,SKU,Current_Stock,Reorder_Level,Daily_Sales,Unit_Price_INR,Supplier
+Zara,Ground Floor,Apparel,Oversized Linen Shirt,ZAR-101,14,25,8,2990,Inditex India
+H&M,Ground Floor,Apparel,Slim Fit Denim Jeans,HM-204,62,30,11,2299,H&M Logistics
+Croma,Second Floor,Electronics,Wireless Noise-Cancelling Earbuds,CRM-309,6,15,5,4499,Infiniti Retail
+Reliance Digital,Second Floor,Electronics,Smart LED TV 43 Inch,RLD-412,18,10,2,28990,Reliance Retail
+Nykaa Luxe,First Floor,Beauty,Hydrating Hyaluronic Serum,NYK-515,9,20,7,1450,Nykaa E-Retail
+Sephora,First Floor,Beauty,Matte Liquid Lipstick Set,SEP-618,34,15,4,3200,Arvind Beauty
+Bata,Ground Floor,Footwear,Formal Leather Loafers,BAT-721,5,18,6,2499,Bata India
+Nike,First Floor,Footwear,Air Zoom Running Shoes,NIK-824,28,15,5,8995,Nike India
+Hamleys,Third Floor,Toys & Kids,Remote Control Racing Car,HAM-927,11,15,4,1999,Reliance Brands
+Crossword,Third Floor,Books & Stationery,Atomic Habits Hardcover,CRS-103,45,20,6,599,Crossword Bookstores
