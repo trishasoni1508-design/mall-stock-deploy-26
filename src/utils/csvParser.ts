@@ -8,7 +8,9 @@ const PRODUCT_HEADER_CANDIDATES = ['product', 'productname', 'item', 'itemname',
 const SKU_HEADER_CANDIDATES = ['sku', 'code', 'productcode', 'id'];
 const STOCK_HEADER_CANDIDATES = ['currentstock', 'stock', 'onhand', 'inventory', 'quantity', 'qty', 'units'];
 const VELOCITY_HEADER_CANDIDATES = ['dailysales', 'salesperday', 'velocity', 'dailyburn', 'demand', 'soldperday'];
-const PRICE_HEADER_CANDIDATES = ['unitprice', 'price', 'unitcost', 'cost', 'rate', 'mrp', 'amount', 'value'];
+const COST_HEADER_CANDIDATES = ['unitcost', 'cost', 'costprice', 'cogs', 'buyprice'];
+const PRICE_HEADER_CANDIDATES = ['unitprice', 'sellingprice', 'price', 'rate', 'mrp', 'amount', 'value'];
+const REORDER_HEADER_CANDIDATES = ['reorderlevel', 'reorderpoint', 'minstock', 'safetystock'];
 const CATEGORY_HEADER_CANDIDATES = ['category', 'department', 'segment', 'type', 'group', 'aisle'];
 const DATE_HEADER_CANDIDATES = ['lastupdated', 'date', 'updatedat', 'day', 'timestamp'];
 const STORE_HEADER_CANDIDATES = ['storename', 'store', 'branch', 'outlet'];
@@ -155,16 +157,20 @@ export function tokenizeCsv(csvText: string, delimiter: string): string[][] {
   return rows;
 }
 
-function findColumnIndex(headers: string[], candidates: string[]): number {
+function findColumnIndex(headers: string[], candidates: string[], excludeIndices: number[] = []): number {
   const normalizedHeaders = headers.map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
 
   for (const candidate of candidates) {
-    const exactIdx = normalizedHeaders.indexOf(candidate);
+    const exactIdx = normalizedHeaders.findIndex(
+      (h, idx) => h === candidate && !excludeIndices.includes(idx)
+    );
     if (exactIdx !== -1) return exactIdx;
   }
 
   for (const candidate of candidates) {
-    const partialIdx = normalizedHeaders.findIndex((h) => h.includes(candidate));
+    const partialIdx = normalizedHeaders.findIndex(
+      (h, idx) => h.includes(candidate) && !excludeIndices.includes(idx)
+    );
     if (partialIdx !== -1) return partialIdx;
   }
 
@@ -172,7 +178,7 @@ function findColumnIndex(headers: string[], candidates: string[]): number {
 }
 
 /**
- * Parses either a Product Inventory CSV (Product, Current Stock, Daily Sales, Unit Price)
+ * Parses either a Product Inventory CSV (Product, Current Stock, Daily Sales, Unit Cost/Price)
  * or a Date + Department/Category + Amount CSV into sanitized ProductInventoryRow items.
  */
 export function parseCsvData(csvText: string): CsvParseSummary {
@@ -205,7 +211,13 @@ export function parseCsvData(csvText: string): CsvParseSummary {
   const skuIdx = findColumnIndex(headers, SKU_HEADER_CANDIDATES);
   const stockIdx = findColumnIndex(headers, STOCK_HEADER_CANDIDATES);
   const velocityIdx = findColumnIndex(headers, VELOCITY_HEADER_CANDIDATES);
-  const priceIdx = findColumnIndex(headers, PRICE_HEADER_CANDIDATES);
+  const costIdx = findColumnIndex(headers, COST_HEADER_CANDIDATES);
+  const priceIdx = findColumnIndex(
+    headers,
+    PRICE_HEADER_CANDIDATES,
+    costIdx !== -1 ? [costIdx] : []
+  );
+  const reorderIdx = findColumnIndex(headers, REORDER_HEADER_CANDIDATES);
   const categoryIdx = findColumnIndex(headers, CATEGORY_HEADER_CANDIDATES);
   const dateIdx = findColumnIndex(headers, DATE_HEADER_CANDIDATES);
   const storeIdx = findColumnIndex(headers, STORE_HEADER_CANDIDATES);
@@ -228,6 +240,15 @@ export function parseCsvData(csvText: string): CsvParseSummary {
 
       const rawPrice = priceIdx !== -1 ? parseNumericAmount(cells[priceIdx] ?? '') : null;
       const unitPrice = rawPrice !== null && rawPrice >= 0 ? rawPrice : 100;
+      const rawCost = costIdx !== -1 ? parseNumericAmount(cells[costIdx] ?? '') : null;
+      const unitCost =
+        rawCost !== null && rawCost >= 0 ? rawCost : Math.round(unitPrice * 0.72);
+      const rawReorder = reorderIdx !== -1 ? parseNumericAmount(cells[reorderIdx] ?? '') : null;
+      const reorderLevel =
+        rawReorder !== null && rawReorder >= 0
+          ? rawReorder
+          : Math.max(1, Math.round(dailySales * 7));
+
       const productName =
         (productIdx !== -1 ? sanitizeText(cells[productIdx], 90) : '') ||
         `Mall Product #${idx + 1}`;
@@ -256,7 +277,9 @@ export function parseCsvData(csvText: string): CsvParseSummary {
         storeName,
         currentStock: Math.max(0, currentStock),
         dailySales: Math.max(0, dailySales),
+        unitCost,
         unitPrice,
+        reorderLevel,
         lastUpdated: parsedDate?.date ?? '2026-12-09',
         notes,
         rawRowIndex: idx + 2,
@@ -267,7 +290,7 @@ export function parseCsvData(csvText: string): CsvParseSummary {
       throw new Error('No valid product inventory rows were found in the CSV.');
     }
     if (priceIdx === -1) {
-      warnings.push('No Unit Price column found — defaulted unit price to ₹100 per unit.');
+      warnings.push('No Selling Price column found — defaulted unit price to ₹100 per unit.');
     }
     if (skippedRows > 0) {
       warnings.push(`Skipped ${skippedRows} row${skippedRows === 1 ? '' : 's'} with invalid numbers.`);
@@ -306,6 +329,7 @@ export function parseCsvData(csvText: string): CsvParseSummary {
       const avgDailySpend =
         info.amounts.reduce((s, v) => s + v, 0) / Math.max(1, info.amounts.length);
       const unitPrice = 500;
+      const unitCost = 360;
       const currentStock = Math.max(1, Math.round(latestAmount / unitPrice));
       const dailySales = Math.max(1, Math.round((avgDailySpend / unitPrice) * 0.12));
 
@@ -317,7 +341,9 @@ export function parseCsvData(csvText: string): CsvParseSummary {
         storeName: `${dept} Store`,
         currentStock,
         dailySales,
+        unitCost,
         unitPrice,
+        reorderLevel: Math.max(1, dailySales * 7),
         lastUpdated: info.latestDate,
         notes: `Derived from ${info.amounts.length} daily CSV entries`,
         rawRowIndex: idx + 2,

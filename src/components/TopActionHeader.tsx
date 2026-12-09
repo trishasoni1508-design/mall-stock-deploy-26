@@ -3,7 +3,7 @@ import {
   AlertCircle,
   Download,
   FileSpreadsheet,
-  RotateCcw,
+  PlusCircle,
   Sparkles,
   Upload,
 } from 'lucide-react';
@@ -13,12 +13,12 @@ interface TopActionHeaderProps {
   datasetLabel: string;
   productCount: number;
   hasData: boolean;
-  selectedStore: string;
+  showDatasetBanner?: boolean;
   storeTheme: StoreTheme;
   warnings: string[];
   errorMessage: string | null;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
-  onResetStore: () => void;
+  onOpenAddShop: () => void;
   onLoadSample: () => void;
   onUploadFile: (file: File) => void;
   onDownloadSampleCsv: () => void;
@@ -29,12 +29,12 @@ export const TopActionHeader: React.FC<TopActionHeaderProps> = ({
   datasetLabel,
   productCount,
   hasData,
-  selectedStore,
+  showDatasetBanner = true,
   storeTheme,
   warnings,
   errorMessage,
   fileInputRef,
-  onResetStore,
+  onOpenAddShop,
   onLoadSample,
   onUploadFile,
   onDownloadSampleCsv,
@@ -55,7 +55,7 @@ export const TopActionHeader: React.FC<TopActionHeaderProps> = ({
   };
 
   return (
-    <header className="border-b border-white/10 bg-[#0d0b1a]/70 backdrop-blur-xl">
+    <header className="border-b border-white/10 bg-[#0d0b1a]/75 backdrop-blur-xl">
       <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
@@ -69,23 +69,22 @@ export const TopActionHeader: React.FC<TopActionHeaderProps> = ({
                 <span aria-hidden="true">{storeTheme.emoji}</span>
                 {storeTheme.label}
               </span>
-              {selectedStore !== 'ALL' && (
-                <button
-                  type="button"
-                  onClick={onResetStore}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2.5 py-0.5 text-xs font-medium text-slate-300 transition hover:bg-white/15 hover:text-white"
-                >
-                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                  Show All Stores
-                </button>
-              )}
             </div>
             <p className="mt-1 text-sm text-slate-400">
-              3D Mall Stock Intelligence — Inspect store health towers, click KPIs to drill down, and forecast 7-day stockouts in ₹.
+              Click any 3D store tower, KPI card, or pie slice to inspect dedicated predictions, margins, and PO actions in ₹.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onOpenAddShop}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3.5 py-2.5 text-sm font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
+            >
+              <PlusCircle className="h-4 w-4" aria-hidden="true" />
+              + Add New Shop / Category
+            </button>
+
             <button
               type="button"
               onClick={onLoadSample}
@@ -132,49 +131,48 @@ export const TopActionHeader: React.FC<TopActionHeaderProps> = ({
           </div>
         </div>
 
-        {/* Frosted Drag & Drop CSV Zone */}
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-          className={`mt-4 flex flex-col justify-between gap-3 rounded-xl border border-dashed px-4 py-3 transition sm:flex-row sm:items-center ${
-            isDragging
-              ? 'border-cyan-400 bg-cyan-500/10'
-              : 'border-white/15 bg-white/[0.03]'
-          }`}
-        >
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-cyan-300">
-              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-slate-200">
-                {hasData ? (
-                  <>
-                    Active Dataset: <span className="font-semibold text-cyan-300">{datasetLabel}</span>{' '}
-                    <span className="text-slate-400">({productCount} products in view)</span>
-                  </>
-                ) : (
-                  'Drag & drop any mall CSV file here (Product, Category, Current_Stock, Daily_Sales, Unit_Price_INR)'
-                )}
-              </p>
-              <p className="text-xs text-slate-400">
-                Exported CSV reports wrap dates as <code className="text-cyan-300">=&quot;YYYY-MM-DD&quot;</code> so Excel never displays <code className="text-slate-300">#####</code>.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onDownloadSampleCsv}
-            className="shrink-0 cursor-pointer self-start rounded-lg px-3 py-1.5 text-xs font-semibold text-cyan-300 transition hover:bg-white/10 sm:self-center"
+        {/* Frosted Drag & Drop CSV Zone (shown on Main Dashboard only) */}
+        {showDatasetBanner && (
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            className={`mt-4 flex flex-col justify-between gap-3 rounded-xl border border-dashed px-4 py-3 transition sm:flex-row sm:items-center ${
+              isDragging
+                ? 'border-cyan-400 bg-cyan-500/10'
+                : 'border-white/15 bg-white/[0.03]'
+            }`}
           >
-            Download sample .csv
-          </button>
-        </div>
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-cyan-300">
+                <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-slate-200">
+                  {hasData ? (
+                    <>
+                      Active Dataset: <span className="font-semibold text-cyan-300">{datasetLabel}</span>{' '}
+                      <span className="text-slate-400">({productCount} SKUs loaded)</span>
+                    </>
+                  ) : (
+                    'Drag & drop any mall CSV file here (Product, Category, Current_Stock, Daily_Sales, Unit_Cost_INR, Unit_Price_INR)'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onDownloadSampleCsv}
+              className="shrink-0 cursor-pointer self-start rounded-lg px-3 py-1.5 text-xs font-semibold text-cyan-300 transition hover:bg-white/10 sm:self-center"
+            >
+              Download 32-SKU sample .csv
+            </button>
+          </div>
+        )}
 
         {errorMessage && (
           <div

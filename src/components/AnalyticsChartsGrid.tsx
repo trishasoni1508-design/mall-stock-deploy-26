@@ -1,6 +1,5 @@
 import React, { useMemo } from 'react';
 import {
-  ArcElement,
   BarElement,
   CategoryScale,
   Chart as ChartJS,
@@ -16,7 +15,7 @@ import {
   type Plugin,
   type ScriptableContext,
 } from 'chart.js';
-import { Bar, Doughnut, Line } from 'react-chartjs-2';
+import { Bar, Line } from 'react-chartjs-2';
 import type { DepartmentSummary, InventoryAnalysisResult, StoreTheme } from '../types/data';
 import { formatCurrency } from '../utils/intelligenceEngine';
 import { TiltCard } from './TiltCard';
@@ -27,16 +26,14 @@ ChartJS.register(
   PointElement,
   LineElement,
   BarElement,
-  ArcElement,
   Title,
   Tooltip,
   Legend,
   Filler
 );
 
-// Lightweight Chart.js plugin to give lines, bars, and donut arcs a 3D depth shadow
 const shadow3dPlugin: Plugin = {
-  id: 'shadow3d',
+  id: 'shadow3dWaveBar',
   beforeDatasetsDraw(chart) {
     const { ctx } = chart;
     ctx.save();
@@ -51,17 +48,19 @@ const shadow3dPlugin: Plugin = {
 };
 
 interface AnalyticsChartsGridProps {
-  filteredAnalysis: InventoryAnalysisResult;
+  analysis: InventoryAnalysisResult;
   allDepartments: DepartmentSummary[];
   storeTheme: StoreTheme;
+  onOpenShop: (category: string) => void;
 }
 
 export const AnalyticsChartsGrid: React.FC<AnalyticsChartsGridProps> = ({
-  filteredAnalysis,
+  analysis,
   allDepartments,
   storeTheme,
+  onOpenShop,
 }) => {
-  const { depletionSeries } = filteredAnalysis;
+  const { depletionSeries } = analysis;
 
   // 1. Glowing Gradient Area Wave Chart (7-day stockout depletion forecast)
   const waveData: ChartData<'line'> = useMemo(
@@ -180,71 +179,13 @@ export const AnalyticsChartsGrid: React.FC<AnalyticsChartsGridProps> = ({
     [depletionSeries]
   );
 
-  // 2. 3D-Shaded Donut Ring Chart (Profit vs Loss/Dead-Stock & Category Share)
-  const activeStockValue = Math.max(
-    0,
-    filteredAnalysis.totalStockValueInr - filteredAnalysis.totalDeadStockCapitalInr
-  );
-  const donutData: ChartData<'doughnut'> = useMemo(
-    () => ({
-      labels: [
-        '14-Day Est. Profit (₹)',
-        'Active Healthy Stock (₹)',
-        'Dead-Stock Capital Risk (₹)',
-      ],
-      datasets: [
-        {
-          data: [
-            filteredAnalysis.totalProjectedProfit14dInr,
-            activeStockValue,
-            filteredAnalysis.totalDeadStockCapitalInr,
-          ],
-          backgroundColor: ['#10b981', '#22d3ee', '#a855f7'],
-          borderColor: ['#6ee7b7', '#67e8f9', '#d8b4fe'],
-          borderWidth: 2,
-          hoverOffset: 10,
-        },
-      ],
-    }),
-    [
-      filteredAnalysis.totalProjectedProfit14dInr,
-      activeStockValue,
-      filteredAnalysis.totalDeadStockCapitalInr,
-    ]
-  );
-
-  const donutOptions: ChartOptions<'doughnut'> = useMemo(
-    () => ({
-      responsive: true,
-      maintainAspectRatio: false,
-      cutout: '66%',
-      plugins: {
-        legend: {
-          position: 'bottom',
-          labels: { color: '#cbd5e1', usePointStyle: true, padding: 14, font: { size: 11 } },
-        },
-        tooltip: {
-          backgroundColor: 'rgba(13, 11, 26, 0.96)',
-          titleColor: '#f8fafc',
-          bodyColor: '#e2e8f0',
-          borderColor: 'rgba(168, 85, 247, 0.4)',
-          borderWidth: 1,
-          callbacks: {
-            label: (ctx) => ` ${ctx.label}: ${formatCurrency(Number(ctx.parsed))}`,
-          },
-        },
-      },
-    }),
-    []
-  );
-
-  // 3. 3D Bar Comparison Chart (Store-wise Reorder Budget ₹)
+  // 2. 3D Bar Comparison Chart (Store-wise Reorder Budget ₹)
   const barData: ChartData<'bar'> = useMemo(
     () => ({
       labels: allDepartments.map((d) => `${d.emoji} ${d.name}`),
       datasets: [
         {
-          label: '14-Day Reorder Budget (₹)',
+          label: '14-Day Reorder Cost (₹)',
           data: allDepartments.map((d) => d.totalReorderBudgetInr),
           backgroundColor: (ctx: ScriptableContext<'bar'>) => {
             const chart = ctx.chart;
@@ -264,7 +205,7 @@ export const AnalyticsChartsGrid: React.FC<AnalyticsChartsGridProps> = ({
           },
           borderRadius: 10,
           borderSkipped: false,
-          barThickness: 36,
+          barThickness: 28,
         },
       ],
     }),
@@ -275,6 +216,12 @@ export const AnalyticsChartsGrid: React.FC<AnalyticsChartsGridProps> = ({
     () => ({
       responsive: true,
       maintainAspectRatio: false,
+      onClick: (_event, elements) => {
+        if (elements.length > 0) {
+          const dept = allDepartments[elements[0].index];
+          if (dept) onOpenShop(dept.name);
+        }
+      },
       plugins: {
         legend: { display: false },
         tooltip: {
@@ -284,14 +231,14 @@ export const AnalyticsChartsGrid: React.FC<AnalyticsChartsGridProps> = ({
           borderColor: 'rgba(34, 211, 238, 0.35)',
           borderWidth: 1,
           callbacks: {
-            label: (ctx) => ` Reorder Budget: ${formatCurrency(Number(ctx.parsed.y))}`,
+            label: (ctx) => ` Reorder Cost: ${formatCurrency(Number(ctx.parsed.y))} (Click to open shop)`,
           },
         },
       },
       scales: {
         x: {
           grid: { display: false },
-          ticks: { color: '#cbd5e1', font: { size: 11 } },
+          ticks: { color: '#cbd5e1', font: { size: 10 }, maxRotation: 28 },
         },
         y: {
           beginAtZero: true,
@@ -304,87 +251,59 @@ export const AnalyticsChartsGrid: React.FC<AnalyticsChartsGridProps> = ({
         },
       },
     }),
-    []
+    [allDepartments, onOpenShop]
   );
 
   return (
     <section
-      aria-label="Multi-Type 3D Forecast and Analytics Charts"
+      aria-label="7-Day Forecast Wave and Store Reorder Budget Charts"
       className="perspective-1200 grid grid-cols-1 gap-6 lg:grid-cols-12"
     >
-      {/* Chart 1: Glowing Gradient Area Wave Chart */}
-      <TiltCard maxTiltDeg={4} className="p-6 lg:col-span-12">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-bold text-white">
-              7-Day Stockout &amp; Depletion Forecast Wave ({storeTheme.emoji} {storeTheme.label})
-            </h2>
-            <p className="text-xs text-slate-400">
-              Glowing cyan wave tracks daily stock depletion in ₹; crimson dots pinpoint exact SKU stockout days.
-            </p>
-          </div>
-          <span className="rounded-full border border-cyan-400/30 bg-cyan-500/15 px-3 py-1 text-xs font-semibold text-cyan-200">
-            Daily Burn: {formatCurrency(filteredAnalysis.totalDailyBurnInr)}/day
-          </span>
-        </div>
-
-        <div
-          className="h-72 w-full sm:h-80"
-          role="img"
-          aria-label="Glowing gradient area wave chart showing 7-day projected inventory value in rupees with stockout event markers"
-        >
-          <Line data={waveData} options={waveOptions} plugins={[shadow3dPlugin]} />
-        </div>
-      </TiltCard>
-
-      {/* Chart 2: 3D-Shaded Donut Ring Chart */}
-      <TiltCard maxTiltDeg={5} className="p-6 lg:col-span-5">
-        <div className="mb-3">
-          <h2 className="text-base font-bold text-white">
-            Profit vs. Dead-Stock Capital Ring
-          </h2>
-          <p className="text-xs text-slate-400">
-            Compares 14-day projected profit against active stock &amp; slow-moving capital risk.
-          </p>
-        </div>
-
-        <div
-          className="relative h-72 w-full"
-          role="img"
-          aria-label="3D-shaded donut ring chart comparing 14-day estimated profit, active healthy stock, and dead-stock capital risk"
-        >
-          <Doughnut data={donutData} options={donutOptions} plugins={[shadow3dPlugin]} />
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pb-10">
-            <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-              14d Est. Profit
-            </span>
-            <span className="text-base font-extrabold text-emerald-300">
-              {formatCurrency(filteredAnalysis.totalProjectedProfit14dInr)}
-            </span>
-          </div>
-        </div>
-      </TiltCard>
-
-      {/* Chart 3: 3D Bar Comparison Chart (Store-wise Reorder Budget) */}
-      <TiltCard maxTiltDeg={5} className="p-6 lg:col-span-7">
+      {/* Glowing Gradient Area Wave Chart */}
+      <TiltCard maxTiltDeg={4} className="p-6 lg:col-span-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-white">
-              Store-Wise 14-Day Reorder Budget (₹)
+              7-Day Stockout Forecast Wave (₹)
             </h2>
             <p className="text-xs text-slate-400">
-              Crimson bars indicate stores with critical (&lt;3 days) stockouts needing immediate capital allocation.
+              Glowing cyan wave tracks daily stock depletion; crimson dots mark stockout days.
             </p>
           </div>
-          <span className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-semibold text-slate-200">
-            Total Mall Budget: {formatCurrency(allDepartments.reduce((s, d) => s + d.totalReorderBudgetInr, 0))}
+          <span className="rounded-full border border-cyan-400/30 bg-cyan-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-200">
+            {formatCurrency(analysis.totalDailyBurnInr)}/day burn
           </span>
         </div>
 
         <div
           className="h-72 w-full"
           role="img"
-          aria-label="3D-styled bar chart comparing 14-day reorder budget in rupees across mall stores"
+          aria-label="Glowing gradient area wave chart showing 7-day projected mall inventory value in rupees"
+        >
+          <Line data={waveData} options={waveOptions} plugins={[shadow3dPlugin]} />
+        </div>
+      </TiltCard>
+
+      {/* 3D Bar Comparison Chart (Store-wise Reorder Budget) */}
+      <TiltCard maxTiltDeg={4} className="p-6 lg:col-span-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-white">
+              Store-Wise 14-Day Reorder Budget (₹)
+            </h2>
+            <p className="text-xs text-slate-400">
+              Click any store bar to open its Shop Page. Crimson bars indicate urgent stockouts.
+            </p>
+          </div>
+          <span className="rounded-full border border-white/15 bg-white/5 px-2.5 py-0.5 text-[11px] font-semibold text-slate-200">
+            Total: {formatCurrency(analysis.totalReorderBudgetInr)}
+          </span>
+        </div>
+
+        <div
+          className="h-72 w-full"
+          role="img"
+          aria-label="3D-styled bar chart comparing 14-day reorder cost in rupees across all mall stores"
         >
           <Bar data={barData} options={barOptions} plugins={[shadow3dPlugin]} />
         </div>

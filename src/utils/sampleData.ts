@@ -7,7 +7,9 @@ interface MallProductSeed {
   storeName: string;
   currentStock: number;
   dailySales: number;
+  unitCost: number;
   unitPrice: number;
+  reorderLevel: number;
   lastUpdated: string;
   notes: string;
 }
@@ -15,11 +17,12 @@ interface MallProductSeed {
 const REFERENCE_DATE = '2026-12-09';
 
 /**
- * 16 realistic Indian Mall SKU records across Fashion 👗, Electronics 📱, Beauty 💄, and Footwear 👟.
- * Includes Critical (<3 Days), Low Stock (<7 Days), Optimal, and Overstock / Dead-Stock Risk items.
+ * 32 realistic Indian Mall SKU records across all 8 store categories:
+ * Fashion, Electronics, Beauty, Footwear, DIY & Hardware, Grocery & Gourmet,
+ * Sports & Fitness, and Kids & Toys.
  */
 const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
-  // Fashion 👗
+  // 1. Fashion 👗
   {
     sku: 'FSH-101',
     productName: 'Festive Kurta & Winter Jacket Set',
@@ -27,7 +30,9 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Zara Atrium',
     currentStock: 26,
     dailySales: 13,
+    unitCost: 1750,
     unitPrice: 2800,
+    reorderLevel: 90,
     lastUpdated: REFERENCE_DATE,
     notes: 'High wedding-season demand — urgent restock',
   },
@@ -38,7 +43,9 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'H&M Ground Floor',
     currentStock: 45,
     dailySales: 9,
+    unitCost: 1490,
     unitPrice: 2299,
+    reorderLevel: 63,
     lastUpdated: REFERENCE_DATE,
     notes: 'Steady weekend apparel velocity',
   },
@@ -49,7 +56,9 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Levi’s Studio',
     currentStock: 180,
     dailySales: 12,
+    unitCost: 1620,
     unitPrice: 2699,
+    reorderLevel: 84,
     lastUpdated: REFERENCE_DATE,
     notes: 'Optimal 15-day floor supply',
   },
@@ -60,12 +69,14 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Mango Boutique',
     currentStock: 140,
     dailySales: 3,
+    unitCost: 3950,
     unitPrice: 5400,
+    reorderLevel: 21,
     lastUpdated: REFERENCE_DATE,
     notes: 'Slow-moving winter luxury stock (46+ days cover)',
   },
 
-  // Electronics 📱
+  // 2. Electronics 📱
   {
     sku: 'ELC-201',
     productName: 'Wireless ANC Earbuds Pro',
@@ -73,7 +84,9 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Croma 2nd Floor',
     currentStock: 22,
     dailySales: 11,
+    unitCost: 3150,
     unitPrice: 4499,
+    reorderLevel: 77,
     lastUpdated: REFERENCE_DATE,
     notes: 'Mega-sale surge depleted display inventory',
   },
@@ -84,7 +97,9 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Reliance Digital',
     currentStock: 40,
     dailySales: 8,
+    unitCost: 2790,
     unitPrice: 3999,
+    reorderLevel: 56,
     lastUpdated: REFERENCE_DATE,
     notes: 'Strong gifting demand — low buffer',
   },
@@ -95,7 +110,9 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Imagine Apple',
     currentStock: 196,
     dailySales: 14,
+    unitCost: 1180,
     unitPrice: 1899,
+    reorderLevel: 98,
     lastUpdated: REFERENCE_DATE,
     notes: 'Healthy 14-day tech accessory buffer',
   },
@@ -106,12 +123,14 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Reliance Digital',
     currentStock: 72,
     dailySales: 2,
+    unitCost: 34500,
     unitPrice: 42000,
+    reorderLevel: 14,
     lastUpdated: REFERENCE_DATE,
     notes: 'Bulk shipment tying up capital (36 days cover)',
   },
 
-  // Beauty 💄
+  // 3. Beauty 💄
   {
     sku: 'BTY-302',
     productName: 'Hydrating Hyaluronic Glow Serum',
@@ -119,7 +138,9 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Nykaa Luxe',
     currentStock: 20,
     dailySales: 10,
+    unitCost: 820,
     unitPrice: 1450,
+    reorderLevel: 70,
     lastUpdated: REFERENCE_DATE,
     notes: 'Influencer promo spike — critical stockout risk',
   },
@@ -130,7 +151,9 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Sephora 1st Floor',
     currentStock: 55,
     dailySales: 11,
+    unitCost: 1680,
     unitPrice: 2850,
+    reorderLevel: 77,
     lastUpdated: REFERENCE_DATE,
     notes: 'Fast-moving holiday gift counter SKU',
   },
@@ -141,7 +164,9 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Forest Essentials',
     currentStock: 162,
     dailySales: 9,
+    unitCost: 980,
     unitPrice: 1750,
+    reorderLevel: 63,
     lastUpdated: REFERENCE_DATE,
     notes: 'Balanced 18-day skincare shelf stock',
   },
@@ -152,12 +177,14 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Sephora 1st Floor',
     currentStock: 120,
     dailySales: 2,
+    unitCost: 3400,
     unitPrice: 4900,
+    reorderLevel: 14,
     lastUpdated: REFERENCE_DATE,
     notes: 'Overstocked fragrance line (60 days cover)',
   },
 
-  // Footwear 👟
+  // 4. Footwear 👟
   {
     sku: 'FTW-401',
     productName: 'Air Zoom Marathon Running Shoes',
@@ -165,7 +192,9 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Nike Flagship',
     currentStock: 135,
     dailySales: 9,
+    unitCost: 4850,
     unitPrice: 7495,
+    reorderLevel: 63,
     lastUpdated: REFERENCE_DATE,
     notes: 'High-margin athletic bestseller — optimal stock',
   },
@@ -176,7 +205,9 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Bata Ground Floor',
     currentStock: 36,
     dailySales: 6,
+    unitCost: 1650,
     unitPrice: 2499,
+    reorderLevel: 42,
     lastUpdated: REFERENCE_DATE,
     notes: 'Office-wear demand climbing — low buffer',
   },
@@ -187,7 +218,9 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Puma Atrium',
     currentStock: 210,
     dailySales: 12,
+    unitCost: 2100,
     unitPrice: 3299,
+    reorderLevel: 84,
     lastUpdated: REFERENCE_DATE,
     notes: 'Strong daily throughput with optimal buffer',
   },
@@ -198,9 +231,227 @@ const MALL_PRODUCT_SEEDS: MallProductSeed[] = [
     storeName: 'Aldo 1st Floor',
     currentStock: 105,
     dailySales: 3,
+    unitCost: 4300,
     unitPrice: 5990,
+    reorderLevel: 21,
     lastUpdated: REFERENCE_DATE,
     notes: 'Slow-moving premium boots (35 days cover)',
+  },
+
+  // 5. DIY & Hardware 🛠️
+  {
+    sku: 'DIY-501',
+    productName: 'Cordless Hammer Power Drill 20V',
+    category: 'DIY & Hardware',
+    storeName: 'Bosch Home Hub',
+    currentStock: 16,
+    dailySales: 8,
+    unitCost: 3450,
+    unitPrice: 4990,
+    reorderLevel: 56,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Weekend home-renovation surge — critical stockout risk',
+  },
+  {
+    sku: 'DIY-504',
+    productName: 'RGB Smart LED Ambient Strip (10m)',
+    category: 'DIY & Hardware',
+    storeName: 'Philips Light Studio',
+    currentStock: 60,
+    dailySales: 12,
+    unitCost: 890,
+    unitPrice: 1499,
+    reorderLevel: 84,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Festive decor lighting — low buffer',
+  },
+  {
+    sku: 'DIY-509',
+    productName: 'Interior Matte Wall Paint Kit (10L)',
+    category: 'DIY & Hardware',
+    storeName: 'Asian Paints Colour',
+    currentStock: 144,
+    dailySales: 9,
+    unitCost: 2150,
+    unitPrice: 3100,
+    reorderLevel: 63,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Optimal 16-day contractor supply',
+  },
+  {
+    sku: 'DIY-514',
+    productName: 'Heavy-Duty 85pc Steel Toolbox',
+    category: 'DIY & Hardware',
+    storeName: 'Stanley Pro Zone',
+    currentStock: 96,
+    dailySales: 2,
+    unitCost: 3800,
+    unitPrice: 4850,
+    reorderLevel: 14,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Overstocked workshop kits (48 days cover)',
+  },
+
+  // 6. Grocery & Gourmet 🛒
+  {
+    sku: 'GRC-601',
+    productName: 'Single-Origin Organic Coffee Beans (500g)',
+    category: 'Grocery & Gourmet',
+    storeName: 'Nature’s Basket',
+    currentStock: 32,
+    dailySales: 16,
+    unitCost: 420,
+    unitPrice: 749,
+    reorderLevel: 112,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Morning cafe & shopper demand spike — critical shortage',
+  },
+  {
+    sku: 'GRC-605',
+    productName: 'Cold-Pressed Extra Virgin Olive Oil (1L)',
+    category: 'Grocery & Gourmet',
+    storeName: 'Foodhall Gourmet',
+    currentStock: 60,
+    dailySales: 10,
+    unitCost: 860,
+    unitPrice: 1299,
+    reorderLevel: 70,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Fast-moving pantry staple — low buffer',
+  },
+  {
+    sku: 'GRC-611',
+    productName: 'Belgian Artisanal Dark Chocolates Box',
+    category: 'Grocery & Gourmet',
+    storeName: 'Foodhall Gourmet',
+    currentStock: 216,
+    dailySales: 18,
+    unitCost: 520,
+    unitPrice: 899,
+    reorderLevel: 126,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Strong gifting margin — healthy stock',
+  },
+  {
+    sku: 'GRC-618',
+    productName: 'Almond & Whey Protein Bars (Pack of 12)',
+    category: 'Grocery & Gourmet',
+    storeName: 'Nature’s Basket',
+    currentStock: 240,
+    dailySales: 15,
+    unitCost: 680,
+    unitPrice: 1050,
+    reorderLevel: 105,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Optimal 16-day fitness snack turnover',
+  },
+
+  // 7. Sports & Fitness 🏋️
+  {
+    sku: 'SPT-701',
+    productName: 'Anti-Slip Eco Cork Yoga Mat (6mm)',
+    category: 'Sports & Fitness',
+    storeName: 'Decathlon Express',
+    currentStock: 75,
+    dailySales: 15,
+    unitCost: 920,
+    unitPrice: 1599,
+    reorderLevel: 105,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Morning wellness batch selling fast — low buffer',
+  },
+  {
+    sku: 'SPT-705',
+    productName: 'Adjustable Cast-Iron Dumbbell Set (20kg)',
+    category: 'Sports & Fitness',
+    storeName: 'Decathlon Express',
+    currentStock: 108,
+    dailySales: 3,
+    unitCost: 3400,
+    unitPrice: 4499,
+    reorderLevel: 21,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Slow-moving heavy gear blocking floor space (36 days cover)',
+  },
+  {
+    sku: 'SPT-711',
+    productName: 'Dri-Fit Marathon Running Gear Kit',
+    category: 'Sports & Fitness',
+    storeName: 'Under Armour Zone',
+    currentStock: 182,
+    dailySales: 13,
+    unitCost: 1450,
+    unitPrice: 2499,
+    reorderLevel: 91,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Optimal 14-day athletic apparel stock',
+  },
+  {
+    sku: 'SPT-716',
+    productName: 'Insulated Smart Hydration Sipper (1L)',
+    category: 'Sports & Fitness',
+    storeName: 'Decathlon Express',
+    currentStock: 210,
+    dailySales: 14,
+    unitCost: 610,
+    unitPrice: 1199,
+    reorderLevel: 98,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'High-margin everyday bestseller',
+  },
+
+  // 8. Kids & Toys 🧸
+  {
+    sku: 'KID-801',
+    productName: 'STEM Programmable Robotics Kit',
+    category: 'Kids & Toys',
+    storeName: 'Hamleys 3rd Floor',
+    currentStock: 18,
+    dailySales: 9,
+    unitCost: 2250,
+    unitPrice: 3699,
+    reorderLevel: 63,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Holiday gift demand spike — critical stockout in 2 days',
+  },
+  {
+    sku: 'KID-806',
+    productName: 'Montessori Wooden World Map Puzzle',
+    category: 'Kids & Toys',
+    storeName: 'Hamleys 3rd Floor',
+    currentStock: 144,
+    dailySales: 12,
+    unitCost: 590,
+    unitPrice: 1099,
+    reorderLevel: 84,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Optimal educational toy velocity',
+  },
+  {
+    sku: 'KID-812',
+    productName: 'Collector Superhero Action Figures',
+    category: 'Kids & Toys',
+    storeName: 'ToyCraze Studio',
+    currentStock: 60,
+    dailySales: 10,
+    unitCost: 980,
+    unitPrice: 1699,
+    reorderLevel: 70,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Popular weekend pick — low stock',
+  },
+  {
+    sku: 'KID-819',
+    productName: 'Deluxe Family Strategy Board Game',
+    category: 'Kids & Toys',
+    storeName: 'Crossword Kids',
+    currentStock: 136,
+    dailySales: 4,
+    unitCost: 1380,
+    unitPrice: 1999,
+    reorderLevel: 28,
+    lastUpdated: REFERENCE_DATE,
+    notes: 'Overstocked board game batch (34 days cover)',
   },
 ];
 
@@ -213,7 +464,9 @@ export function getSampleMallInventoryData(): ProductInventoryRow[] {
     storeName: seed.storeName,
     currentStock: seed.currentStock,
     dailySales: seed.dailySales,
+    unitCost: seed.unitCost,
     unitPrice: seed.unitPrice,
+    reorderLevel: seed.reorderLevel,
     lastUpdated: seed.lastUpdated,
     notes: seed.notes,
     rawRowIndex: index + 2,
@@ -221,10 +474,11 @@ export function getSampleMallInventoryData(): ProductInventoryRow[] {
 }
 
 export function getSampleCsvString(): string {
-  const header = 'SKU,Product,Category,Store_Name,Current_Stock,Daily_Sales,Unit_Price_INR,Last_Updated,Notes';
+  const header =
+    'SKU,Product,Category,Store_Name,Current_Stock,Daily_Sales,Unit_Cost_INR,Unit_Price_INR,Reorder_Level,Last_Updated,Notes';
   const rows = MALL_PRODUCT_SEEDS.map(
     (row) =>
-      `${row.sku},"${row.productName.replace(/"/g, '""')}","${row.category}","${row.storeName}",${row.currentStock},${row.dailySales},${row.unitPrice},${row.lastUpdated},"${row.notes}"`
+      `${row.sku},"${row.productName.replace(/"/g, '""')}","${row.category}","${row.storeName}",${row.currentStock},${row.dailySales},${row.unitCost},${row.unitPrice},${row.reorderLevel},${row.lastUpdated},"${row.notes}"`
   );
   return [header, ...rows].join('\n');
 }
